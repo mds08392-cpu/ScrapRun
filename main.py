@@ -7,6 +7,7 @@ from objects.hud import AmmoHud, GunPartsHud
 from objects.laser import LaserSight
 from objects.player import Player
 from objects.tile_map import TileMap
+from objects.title_screen import TitleScreen
 
 WINDOW_W, WINDOW_H = 960, 720
 
@@ -109,9 +110,8 @@ def main():
     # 한글 모드에서 WASD 키 입력을 IME가 가로채 캐릭터가 움직이지 않는 문제 방지
     SDL_StopTextInput()
 
-    hide_cursor()   # 시스템 커서 대신 Crosshair를 직접 그린다
-
-    game = Game()
+    title = TitleScreen(WINDOW_W, WINDOW_H)   # 처음에는 메인 화면에서 시작
+    game = None                               # [게임 시작]을 누르면 Game을 만든다
 
     running = True
     prev_time = get_time()
@@ -125,13 +125,21 @@ def main():
                 running = False
             elif event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE:
                 running = False
+            elif game is None:
+                if title.handle_event(event) == 'START':
+                    game = Game()
+                    hide_cursor()   # 게임 중에는 시스템 커서 대신 Crosshair를 직접 그린다
+                    prev_time = get_time()   # 맵 로딩 시간이 다음 프레임 dt에 들어가지 않게
             else:
                 game.handle_event(event)
 
-        game.update(dt)
-
         clear_canvas()
-        game.draw()
+        if game is None:
+            title.update(dt)
+            title.draw()
+        else:
+            game.update(dt)
+            game.draw()
         update_canvas()
         delay(0.01)
 

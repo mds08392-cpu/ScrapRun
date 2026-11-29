@@ -19,7 +19,7 @@ MAPS = [
     ('factory', 'resources/images/maps/factory.json'),
     ('harbor', 'resources/images/maps/harbor.json'),
 ]
-START_MAP = 4  # 시작 맵 (MAPS 인덱스)
+START_MAP = 1  # 게임 시작 시 맵 (MAPS 인덱스, default_map)
 
 
 def load_map(world, player, path, old_map=None):

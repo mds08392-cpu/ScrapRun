@@ -10,6 +10,7 @@ from objects.tile_map import TileMap
 from objects.title_screen import TitleScreen
 
 WINDOW_W, WINDOW_H = 960, 720
+OUTSIDE_MAP_COLOR = (12, 10, 9)   # 맵이 창보다 작을 때 맵 바깥(빈 곳)을 칠할 색
 
 # 맵 목록 (F2로 순서대로 바꿔 가며 확인). 타일셋은 맵 JSON에 포함되어 있거나 tilesets/*.tsx를 참조한다
 MAPS = [
@@ -93,6 +94,8 @@ class Game:
         self.crosshair.update(dt)
 
     def draw(self):
+        # 맵 바깥은 pico2d 기본 배경(회색 격자) 대신 어두운 색으로 덮는다
+        draw_rectangle(0, 0, WINDOW_W, WINDOW_H, *OUTSIDE_MAP_COLOR, 255, True)
         self.world.draw()
         self.laser.draw()
         if self.show_collision:

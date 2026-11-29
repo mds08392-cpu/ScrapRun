@@ -54,6 +54,54 @@ def find_spawn(tile_map, player):
     return cx, cy
 
 
+class Game:
+    """게임 플레이 화면: World/Player/맵/HUD를 만들고 이벤트·update·draw를 처리한다."""
+
+    def __init__(self, map_index=START_MAP):
+        self.world = World()
+
+        self.player = Player()
+        self.player.set_world(self.world)   # 총알 생성용
+        self.world.add_object(self.player, World.LAYER_PLAYER)
+
+        self.map_index = map_index
+        self.tile_map = load_map(self.world, self.player, MAPS[map_index][1])
+
+        self.crosshair = Crosshair(self.player)   # UI라서 World(y축 정렬)에 넣지 않고 맨 마지막에 직접 그린다
+        self.ammo_hud = AmmoHud(self.player)      # 왼쪽 아래 탄약 표시 (UI)
+        self.parts_hud = GunPartsHud(self.player, WINDOW_W, WINDOW_H)   # 오른쪽 아래 총기 파츠/능력치 (F3 켜기/끄기)
+        self.laser = LaserSight(self.player)      # 레이저 도트 파츠를 달았을 때만 보임 (y축 정렬 없이 월드 위에)
+
+        self.show_collision = False  # F1: 벽 칸 / 덩어리 / 실내 영역 / 피벗 / 파밍 지점 / 충돌 박스 디버그 표시
+
+    def handle_event(self, event):
+        if event.type == SDL_KEYDOWN and event.key == SDLK_F1:
+            self.show_collision = not self.show_collision
+        elif event.type == SDL_KEYDOWN and event.key == SDLK_F3:
+            self.parts_hud.toggle()
+        elif event.type == SDL_KEYDOWN and event.key == SDLK_F2:
+            self.map_index = (self.map_index + 1) % len(MAPS)
+            self.tile_map = load_map(self.world, self.player, MAPS[self.map_index][1], self.tile_map)
+        else:
+            self.world.handle_event(event)
+
+    def update(self, dt):
+        self.world.update(dt)
+        self.tile_map.update_occlusion(self.player.x, self.player.sort_y)  # 건물 안이면 플레이어를 건물 위에 그림
+        camera.follow(*self.player.camera_target())   # 배율 조준 중이면 마우스 쪽으로 더 본다
+        self.crosshair.update(dt)
+
+    def draw(self):
+        self.world.draw()
+        self.laser.draw()
+        if self.show_collision:
+            self.tile_map.draw_debug()
+            self.player.draw_hitbox()
+        self.ammo_hud.draw()
+        self.parts_hud.draw()
+        self.crosshair.draw()
+
+
 def main():
     """캔버스를 열고 메인 루프(이벤트 -> update -> draw)를 실행한다."""
     open_canvas(WINDOW_W, WINDOW_H)
@@ -63,21 +111,7 @@ def main():
 
     hide_cursor()   # 시스템 커서 대신 Crosshair를 직접 그린다
 
-    world = World()
-
-    player = Player()
-    player.set_world(world)   # 총알 생성용
-    world.add_object(player, World.LAYER_PLAYER)
-
-    map_index = START_MAP
-    tile_map = load_map(world, player, MAPS[map_index][1])
-
-    crosshair = Crosshair(player)   # UI라서 World(y축 정렬)에 넣지 않고 맨 마지막에 직접 그린다
-    ammo_hud = AmmoHud(player)      # 왼쪽 아래 탄약 표시 (UI)
-    parts_hud = GunPartsHud(player, WINDOW_W, WINDOW_H)   # 오른쪽 아래 총기 파츠/능력치 (F3 켜기/끄기)
-    laser = LaserSight(player)      # 레이저 도트 파츠를 달았을 때만 보임 (y축 정렬 없이 월드 위에)
-
-    show_collision = False  # F1: 벽 칸 / 덩어리 / 실내 영역 / 피벗 / 파밍 지점 / 충돌 박스 디버그 표시
+    game = Game()
 
     running = True
     prev_time = get_time()
@@ -91,30 +125,13 @@ def main():
                 running = False
             elif event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE:
                 running = False
-            elif event.type == SDL_KEYDOWN and event.key == SDLK_F1:
-                show_collision = not show_collision
-            elif event.type == SDL_KEYDOWN and event.key == SDLK_F3:
-                parts_hud.toggle()
-            elif event.type == SDL_KEYDOWN and event.key == SDLK_F2:
-                map_index = (map_index + 1) % len(MAPS)
-                tile_map = load_map(world, player, MAPS[map_index][1], tile_map)
             else:
-                world.handle_event(event)
+                game.handle_event(event)
 
-        world.update(dt)
-        tile_map.update_occlusion(player.x, player.sort_y)  # 건물 안이면 플레이어를 건물 위에 그림
-        camera.follow(*player.camera_target())   # 배율 조준 중이면 마우스 쪽으로 더 본다
-        crosshair.update(dt)
+        game.update(dt)
 
         clear_canvas()
-        world.draw()
-        laser.draw()
-        if show_collision:
-            tile_map.draw_debug()
-            player.draw_hitbox()
-        ammo_hud.draw()
-        parts_hud.draw()
-        crosshair.draw()
+        game.draw()
         update_canvas()
         delay(0.01)
 

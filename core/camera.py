@@ -14,9 +14,16 @@ class Camera:
         self.world_w, self.world_h = w, h
 
     def follow(self, tx, ty):
-        """대상(tx, ty)이 화면 중앙에 오도록 이동하되 맵 밖은 보이지 않게 클램프한다."""
-        self.x = int(max(0, min(tx - self.view_w / 2, self.world_w - self.view_w)))
-        self.y = int(max(0, min(ty - self.view_h / 2, self.world_h - self.view_h)))
+        """대상(tx, ty)이 화면 중앙에 오도록 이동하되 맵 밖은 보이지 않게 클램프한다.
+        맵이 화면보다 작은 축은 맵을 화면 가운데에 고정한다 (이때 camera 좌표는 음수가 된다)."""
+        self.x = self._clamp(tx - self.view_w / 2, self.world_w, self.view_w)
+        self.y = self._clamp(ty - self.view_h / 2, self.world_h, self.view_h)
+
+    @staticmethod
+    def _clamp(pos, world, view):
+        if world <= view:
+            return -((view - world) // 2)
+        return int(max(0, min(pos, world - view)))
 
 
 # 모든 오브젝트가 함께 쓰는 카메라 (main에서 맵 크기를 지정한다)

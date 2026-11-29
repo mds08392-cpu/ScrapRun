@@ -2,10 +2,12 @@ import ctypes
 
 from pico2d import draw_rectangle, load_font
 import pico2d.pico2d as pico2d_core
-from sdl2 import SDL_SetRenderDrawBlendMode, SDL_BLENDMODE_BLEND, SDL_BLENDMODE_NONE
+from sdl2 import (SDL_SetRenderDrawBlendMode, SDL_BLENDMODE_BLEND, SDL_BLENDMODE_NONE,
+                  SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT,
+                  SDL_KEYDOWN, SDLK_RETURN, SDLK_KP_ENTER)
 from sdl2.sdlttf import TTF_SizeUTF8
 
-# 메인(타이틀) 화면: 배경과 제목
+# 메인(타이틀) 화면: 제목, [게임 시작] 버튼
 
 FONT_CANDIDATES = ('C:/Windows/Fonts/malgunbd.ttf', 'C:/Windows/Fonts/malgun.ttf',
                    'C:/Windows/Fonts/gulim.ttc', '/System/Library/Fonts/AppleSDGothicNeo.ttc')
@@ -15,9 +17,15 @@ SUBTITLE_TEXT = '고철을 모아 살아남아라'
 
 BG_COLOR = (22, 19, 17)
 STRIPE_COLOR = (30, 26, 23)
+BORDER_COLOR = (92, 80, 66)
+BUTTON_COLOR = (58, 48, 38)
+BUTTON_HOVER_COLOR = (96, 74, 40)
+BUTTON_BORDER_HOVER = (236, 182, 70)
 
 TEXT_TITLE = (236, 182, 70)
 TEXT_SUB = (170, 160, 145)
+TEXT_MAIN = (235, 235, 235)
+TEXT_DIM = (110, 104, 96)
 
 
 def _load_font(size):
@@ -28,6 +36,21 @@ def _load_font(size):
         except (IOError, OSError):
             continue
     return None
+
+
+class Button:
+    """화면 좌표(왼쪽 아래 원점) 사각형 버튼. enabled가 False면 눌리지 않는다."""
+
+    def __init__(self, cx, cy, w, h, label, enabled=True):
+        self.l, self.b = cx - w // 2, cy - h // 2
+        self.r, self.t = self.l + w, self.b + h
+        self.cx, self.cy = cx, cy
+        self.label = label
+        self.enabled = enabled
+        self.hover = False
+
+    def contains(self, x, y):
+        return self.l <= x < self.r and self.b <= y < self.t
 
 
 def text_width(font, text):
@@ -46,15 +69,38 @@ def _fill(l, b, r, t, color):
         draw_rectangle(l, b, r - 1, t - 1, *color, 255, True)
 
 
+def _frame(l, b, r, t, color, thick=2):
+    _fill(l, b, r, b + thick, color)
+    _fill(l, t - thick, r, t, color)
+    _fill(l, b, l + thick, t, color)
+    _fill(r - thick, b, r, t, color)
+
+
 class TitleScreen:
-    """메인 화면 (배경과 제목)."""
+    """메인 화면. handle_event가 'START'를 반환하면 main이 게임을 시작한다."""
 
     def __init__(self, w, h):
         self.w, self.h = w, h
         self.font_title = _load_font(64)
         self.font_sub = _load_font(16)
+        self.font_button = _load_font(24)
+
+        cx = w // 2
+        self.start_button = Button(cx, h // 2 + 30, 280, 56, '게임 시작')
+
+    def _update_hover(self, x, y):
+        self.start_button.hover = self.start_button.contains(x, y)
 
     def handle_event(self, event):
+        """이벤트를 처리하고 선택 결과('START' / None)를 반환한다."""
+        if event.type == SDL_KEYDOWN and event.key in (SDLK_RETURN, SDLK_KP_ENTER):
+            return 'START'
+        if event.type in (SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN):
+            x, y = event.x, self.h - 1 - event.y
+            self._update_hover(x, y)
+            if event.type == SDL_MOUSEBUTTONDOWN and event.button == SDL_BUTTON_LEFT:
+                if self.start_button.contains(x, y):
+                    return 'START'
         return None
 
     def update(self, dt):
@@ -76,3 +122,11 @@ class TitleScreen:
         # 제목
         self._text_center(self.font_title, w // 2, h - 150, TITLE_TEXT, TEXT_TITLE)
         self._text_center(self.font_sub, w // 2, h - 205, SUBTITLE_TEXT, TEXT_SUB)
+
+        # 게임 시작 버튼
+        btn = self.start_button
+        _fill(btn.l, btn.b, btn.r, btn.t, BUTTON_HOVER_COLOR if btn.hover else BUTTON_COLOR)
+        _frame(btn.l, btn.b, btn.r, btn.t, BUTTON_BORDER_HOVER if btn.hover else BORDER_COLOR, 3)
+        self._text_center(self.font_button, btn.cx, btn.cy, btn.label, TEXT_MAIN)
+
+        self._text_center(self.font_sub, w // 2, 30, 'Enter / 클릭: 게임 시작    ESC: 종료', TEXT_DIM)

@@ -12,6 +12,7 @@ from objects.loot import describe, loot_spot, open_spot, take_from_spot
 from objects.loot_panel import LootPanel
 from objects.map_select import MapChoice, MapSelectUI
 from objects.player import Player
+from objects.soldier import FOOT_OFFSET as SOLDIER_FOOT_OFFSET, Soldier
 from objects.tile_map import TileMap
 from objects.title_screen import TitleScreen, _fill
 
@@ -39,6 +40,18 @@ MAP_EXITS = {
         (22, 13, 24, 17),   # 오른쪽 도로 끝 (도로 14~16행 + 위아래 1칸, 오른쪽 3줄)
     ],
 }
+# 적 병사 배치: 맵 이름 -> 병사가 처음 서 있을 칸 [(열, 행)] (Tiled 칸 좌표, 행은 위에서부터)
+# 각 병사는 이 칸 주변(반경 160px)을 배회한다. 시작 위치(맵 중앙)에서 충분히 떨어진 빈 땅에 둔다.
+SOLDIER_SPAWNS = {
+    'farm_big': [
+        (8, 20),    # 왼쪽 위 헛간 앞마당
+        (24, 10),   # 위쪽 길
+        (38, 21),   # 오른쪽 위 집 앞
+        (44, 32),   # 오른쪽 밭 옆
+        (20, 40),   # 왼쪽 아래 창고 옆
+    ],
+}
+
 # 출구에서 고를 수 있는 지역: (MAPS 이름, 화면 이름, 설명 줄 목록)
 EXIT_DESTINATIONS = (
     ('farm_big', '빅팜', ('넓은 농장 지대.', '헛간과 창고가 흩어져 있다.')),
@@ -57,6 +70,7 @@ def load_map(world, player, path, old_map=None):
         for obj in old_map.map_objects:
             world.remove_object(obj)
     world.layers[World.LAYER_BULLET].clear()
+    world.layers[World.LAYER_MONSTER].clear()   # 이전 맵의 적
 
     tile_map = TileMap(path)
     world.add_object(tile_map, World.LAYER_BG)                    # 바닥
@@ -96,6 +110,7 @@ class Game:
         self.map_index = map_index
         self.tile_map = load_map(self.world, self.player, MAPS[map_index][1])
         self.exit_rects = self.build_exit_rects()
+        self.spawn_soldiers()
 
         self.crosshair = Crosshair(self.player)   # UI라서 World(y축 정렬)에 넣지 않고 맨 마지막에 직접 그린다
         self.ammo_hud = AmmoHud(self.player)      # 왼쪽 아래 탄약 표시 (UI)
@@ -158,8 +173,16 @@ class Game:
         self.map_index = index
         self.tile_map = load_map(self.world, self.player, MAPS[index][1], self.tile_map)
         self.exit_rects = self.build_exit_rects()
+        self.spawn_soldiers()
         self.exit_armed = True
         self.skip_dt = True
+
+    def spawn_soldiers(self):
+        """지금 맵의 SOLDIER_SPAWNS 칸마다 병사를 세운다 (발밑이 칸 중심)."""
+        for col, row in SOLDIER_SPAWNS.get(MAPS[self.map_index][0], []):
+            l, b, r, t = self.tile_map.cell_rect(col, row)
+            soldier = Soldier((l + r) / 2, (b + t) / 2 + SOLDIER_FOOT_OFFSET, self.world, self.tile_map)
+            self.world.add_object(soldier, World.LAYER_MONSTER)
 
     def travel(self, choice):
         """지역 이동 창에서 고른 맵으로 이동하고 화면을 검은색에서 밝아지게 한다."""

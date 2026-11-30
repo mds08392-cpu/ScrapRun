@@ -4,6 +4,7 @@ from core.camera import camera
 from core.world import World
 from objects.crosshair import Crosshair
 from objects.farming_hud import FarmingHud
+from objects.game_over import GameOverScreen
 from objects.hud import AmmoHud, GunPartsHud, StatusHud
 from objects.inventory_ui import InventoryUI
 from objects.laser import LaserSight
@@ -80,6 +81,8 @@ class Game:
         self.laser = LaserSight(self.player)      # 레이저 도트 파츠를 달았을 때만 보임 (y축 정렬 없이 월드 위에)
         self.inventory_ui = InventoryUI(self.player, WINDOW_W, WINDOW_H)   # I키 인벤토리 창 (맨 위에 그림)
         self.farming_hud = FarmingHud(WINDOW_W, WINDOW_H)   # 파밍 지점 [E] 안내 + 획득 알림
+        self.game_over = GameOverScreen(WINDOW_W, WINDOW_H)  # 사망 후 화면 (맨 위에 그림)
+        self.play_time = 0.0    # 살아 있던 시간 (게임 오버 화면의 생존 시간)
 
         self.show_collision = False  # F1: 벽 칸 / 덩어리 / 실내 영역 / 피벗 / 파밍 지점 / 충돌 박스 디버그 표시
 
@@ -135,8 +138,13 @@ class Game:
 
     def update(self, dt):
         self.world.update(dt)
-        if self.player.dead and self.inventory_ui.is_open:
-            self.close_inventory()      # 인벤토리를 연 채로 죽으면 창을 닫는다
+        if self.player.dead:
+            if self.inventory_ui.is_open:
+                self.close_inventory()      # 인벤토리를 연 채로 죽으면 창을 닫는다
+            self.game_over.survived = self.play_time
+            self.game_over.update(dt, self.player.death_finished)
+        else:
+            self.play_time += dt
         self.tile_map.update_occlusion(self.player.x, self.player.sort_y)  # 건물 안이면 플레이어를 건물 위에 그림
         camera.follow(*self.player.camera_target())   # 배율 조준 중이면 마우스 쪽으로 더 본다
         self.crosshair.update(dt)
@@ -161,6 +169,7 @@ class Game:
             self.inventory_ui.draw()
         elif not self.player.dead:
             self.crosshair.draw()       # 죽으면 조준선을 숨긴다
+        self.game_over.draw()
 
 
 def main():

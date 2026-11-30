@@ -466,6 +466,20 @@ class Player:
         elif was_moving and not now_moving:
             self.state_machine.handle_event(('STOP_MOVE', None))
 
+    def release_inputs(self):
+        """인벤토리를 열 때: 누르고 있던 이동/달리기/조준/사격 입력을 모두 뗀 것으로 처리한다.
+        (창이 열린 동안에는 키를 떼는 이벤트가 플레이어에게 오지 않으므로 미리 멈춰 둔다)"""
+        for k in self.keys:
+            self.keys[k] = False
+        was_moving = self.dir_x != 0 or self.dir_y != 0
+        self.dir_x, self.dir_y = 0, 0
+        self.run_held = False
+        if was_moving:
+            self.state_machine.handle_event(('STOP_MOVE', None))
+        self.aim_held = False
+        self.stop_aim()
+        self.shoot_held = False     # 사격 애니메이션은 update에서 최소 표시 시간이 지나면 멈춘다
+
     def is_reloading(self):
         """재장전 중이면 True."""
         return self.action == ACTION_RELOAD

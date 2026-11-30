@@ -4,6 +4,7 @@ from core.camera import camera
 from core.world import World
 from objects.crosshair import Crosshair
 from objects.hud import AmmoHud, GunPartsHud
+from objects.inventory_ui import InventoryUI
 from objects.laser import LaserSight
 from objects.player import Player
 from objects.tile_map import TileMap
@@ -73,6 +74,7 @@ class Game:
         self.ammo_hud = AmmoHud(self.player)      # 왼쪽 아래 탄약 표시 (UI)
         self.parts_hud = GunPartsHud(self.player, WINDOW_W, WINDOW_H)   # 오른쪽 아래 총기 파츠/능력치 (F3 켜기/끄기)
         self.laser = LaserSight(self.player)      # 레이저 도트 파츠를 달았을 때만 보임 (y축 정렬 없이 월드 위에)
+        self.inventory_ui = InventoryUI(self.player, WINDOW_W, WINDOW_H)   # I키 인벤토리 창 (맨 위에 그림)
 
         self.show_collision = False  # F1: 벽 칸 / 덩어리 / 실내 영역 / 피벗 / 파밍 지점 / 충돌 박스 디버그 표시
 
@@ -84,8 +86,25 @@ class Game:
         elif event.type == SDL_KEYDOWN and event.key == SDLK_F2:
             self.map_index = (self.map_index + 1) % len(MAPS)
             self.tile_map = load_map(self.world, self.player, MAPS[self.map_index][1], self.tile_map)
+        elif event.type == SDL_KEYDOWN and event.key == SDLK_i:
+            self.toggle_inventory()
+        elif self.inventory_ui.is_open:
+            self.inventory_ui.handle_event(event)   # 창이 열린 동안에는 플레이어가 입력을 받지 않는다
         else:
             self.world.handle_event(event)
+
+    def toggle_inventory(self):
+        """인벤토리 창을 열고 닫는다. 열 때는 플레이어 입력을 멈추고 시스템 커서를 보여 준다."""
+        if self.inventory_ui.is_open:
+            self.close_inventory()
+        else:
+            self.player.release_inputs()
+            self.inventory_ui.open()
+            show_cursor()
+
+    def close_inventory(self):
+        self.inventory_ui.close()
+        hide_cursor()   # 게임 중에는 시스템 커서 대신 Crosshair를 그린다
 
     def update(self, dt):
         self.world.update(dt)
@@ -103,7 +122,10 @@ class Game:
             self.player.draw_hitbox()
         self.ammo_hud.draw()
         self.parts_hud.draw()
-        self.crosshair.draw()
+        if self.inventory_ui.is_open:
+            self.inventory_ui.draw()
+        else:
+            self.crosshair.draw()
 
 
 def main():
@@ -127,7 +149,10 @@ def main():
             if event.type == SDL_QUIT:
                 running = False
             elif event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE:
-                running = False
+                if game is not None and game.inventory_ui.is_open:
+                    game.close_inventory()   # 인벤토리가 열려 있으면 ESC는 창만 닫는다
+                else:
+                    running = False
             elif game is None:
                 if title.handle_event(event) == 'START':
                     game = Game()

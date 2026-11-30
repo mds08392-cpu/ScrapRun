@@ -322,7 +322,7 @@ class Game:
         else:
             self.loot_panel.draw()
             if not self.player.dead and not self.map_select.is_open:
-                self.crosshair.draw()
+                self.crosshair.draw()       # 죽거나 지역 이동 창이 열리면 조준선을 숨긴다
         self.map_select.draw()
         if self.fade > 0:
             _fill(0, 0, WINDOW_W, WINDOW_H, (0, 0, 0, int(255 * self.fade / TRAVEL_FADE_TIME)))

@@ -14,6 +14,7 @@ RUN_FPS = 14.0                  # 달리기 애니메이션 초당 프레임
 DASH_SPEED = 500.0              # 대시 이동 속도 (픽셀/초)
 DASH_FPS = 24.0                 # 대시 애니메이션 초당 프레임 (8프레임 / 24 = 약 0.33초 동안 대시)
 DASH_COOLDOWN = 0.5             # 대시가 끝난 뒤 다시 대시할 수 있을 때까지 대기 시간 (초)
+DEATH_FPS = 8.0                 # 사망 애니메이션 초당 프레임 (8프레임 / 8 = 1초 동안 쓰러지고 마지막 프레임에서 멈춤)
 
 MOVE_KEYS = (SDLK_w, SDLK_a, SDLK_s, SDLK_d)
 RUN_KEYS = (SDLK_LSHIFT, SDLK_RSHIFT)
@@ -53,6 +54,11 @@ def stop_running(e):
 def dash_key(e):
     """e가 대시 키(Space) 입력인지 판별한다."""
     return e[0] == 'DASH'
+
+
+def died(e):
+    """e가 사망('DIE') 이벤트인지 판별한다. (체력이 0이 되면 Player.die()가 보낸다)"""
+    return e[0] == 'DIE'
 
 
 def dash_end(e):
@@ -245,13 +251,24 @@ class SpearAttack:
 
 
 class Death:
-    """사망 상태 - HP가 0이 되었을 때 (미구현)."""
+    """사망 상태 - HP가 0이 되었을 때. 쓰러지는 애니메이션을 한 번 재생하고 마지막 프레임(쓰러진 자세)에서 멈춘다.
+    빠져나가는 전이가 없으므로 게임을 다시 시작할 때까지 이 상태로 남는다."""
 
     @staticmethod
-    def enter(p, e): pass
+    def enter(p, e):
+        """죽은 순간 바라보던 방향(6방향)을 고정하고 프레임을 처음부터 시작한다."""
+        p.frame = 0.0
+        p.death_row = p.facing_row()
+
     @staticmethod
-    def exit(p, e): pass
+    def exit(p, e):
+        pass
+
     @staticmethod
-    def do(p): pass
+    def do(p):
+        """마지막 프레임까지 진행하고 거기서 멈춘다."""
+        p.frame = min(FRAME_COUNT - 1, p.frame + DEATH_FPS * p.dt)
+
     @staticmethod
-    def draw(p): pass
+    def draw(p):
+        p.draw_death_frame(int(p.frame))

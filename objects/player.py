@@ -212,15 +212,21 @@ class Player:
             'dash': load_image('resources/images/characters/Dash/Normal/Dash.png'),
             'dash_dust': load_image('resources/images/characters/Dash/Dust/Dash_Dust.png'),
             'dash_shadow': load_image('resources/images/characters/Dash/Dash_Shadow.png'),
+            'death': load_image('resources/images/characters/Death/Normal/death_normal.png'),               # 6방향
+            'death_shadow': load_image('resources/images/characters/Death_Shadow/Normal/death_normal.png'),
         }
 
-        # 이동 상태 머신 (Death 진입 전이는 해당 상태 구현 시 추가)
+        # 사망
+        self.dead = False
+        self.death_row = 'down'         # 쓰러질 때 고정된 방향 (Death.enter에서 정함)
+
+        # 이동 상태 머신. 어느 상태에서든 DIE 이벤트(died)가 오면 Death로 가고, Death에서는 나가지 않는다
         # Dash 종료는 dash_end(Idle)가 모든 DASH_END에 맞으므로 반드시 마지막에 둔다
         self.state_machine = StateMachine(self, Idle, {
-            Idle: {start_moving: Walk, start_running: Run, dash_key: Dash},
-            Walk: {stop_moving: Idle, start_running: Run, dash_key: Dash},
-            Run: {stop_running: Walk, stop_moving: Idle, dash_key: Dash},
-            Dash: {dash_end_run: Run, dash_end_walk: Walk, dash_end: Idle},
+            Idle: {died: Death, start_moving: Walk, start_running: Run, dash_key: Dash},
+            Walk: {died: Death, stop_moving: Idle, start_running: Run, dash_key: Dash},
+            Run: {died: Death, stop_running: Walk, stop_moving: Idle, dash_key: Dash},
+            Dash: {died: Death, dash_end_run: Run, dash_end_walk: Walk, dash_end: Idle},
             Death: {},
         })
 
@@ -268,7 +274,7 @@ class Player:
         self.starve_timer += dt
         while self.starve_timer >= STARVE_INTERVAL:
             self.starve_timer -= STARVE_INTERVAL
-            self.hp = max(0, self.hp - 1)   # (사망 처리는 Death 상태 구현 시 추가)
+            self.take_damage(1)
 
     def eat(self, amount):
         """허기를 amount만큼 채운다. 실제로 찬 양을 반환한다."""
@@ -305,6 +311,31 @@ class Player:
         실제로 오른 값 {'체력': n, ...}을 반환한다 (비어 있으면 아무 효과가 없었으니 아이템을 쓰지 않는다)."""
         gains = {'허기': self.eat(item.food), '체력': self.heal(item.heal), '스태미너': self.restore_stamina(item.stamina)}
         return {k: v for k, v in gains.items() if v > 0}
+
+    def take_damage(self, amount):
+        """체력을 amount만큼 깎고, 0이 되면 사망한다. (적 공격 등은 이 함수를 부르면 된다)"""
+        if self.dead:
+            return
+        self.hp = max(0, self.hp - amount)
+        if self.hp <= 0:
+            self.die()
+
+    def die(self):
+        """사망: 조준/사격/재장전을 멈추고 상태 머신을 Death로 보낸다."""
+        if self.dead:
+            return
+        self.dead = True
+        self.hp = 0
+        self.cancel_reload()
+        self.stop_shoot()
+        self.stop_aim()
+        self.action = ACTION_NONE
+        self.state_machine.handle_event(('DIE', None))
+
+    @property
+    def death_finished(self):
+        """쓰러지는 애니메이션이 끝나 마지막 프레임에 멈춰 있으면 True."""
+        return self.dead and self.frame >= FRAME_COUNT - 1
 
     def heal(self, amount):
         """체력을 amount만큼 회복한다 (최대 체력까지). 실제 회복량을 반환한다."""
@@ -458,6 +489,14 @@ class Player:
         self.images['dash_shadow'].clip_draw(frame * FRAME_W, 0, FRAME_W, FRAME_H, sx, sy, w, h)
         self.images['dash_dust'].clip_draw(frame * FRAME_W, row, FRAME_W, FRAME_H, sx, sy, w, h)
         self.images['dash'].clip_draw(frame * FRAME_W, row, FRAME_W, FRAME_H, sx, sy, w, h)
+
+    def draw_death_frame(self, frame):
+        """쓰러질 때 고정한 방향(6방향)으로 사망 그림자, 본체 프레임을 차례로 그린다."""
+        sx, sy = self.x - camera.x, self.y - camera.y
+        w, h = FRAME_W * SCALE, FRAME_H * SCALE
+        row = ROW[self.death_row] * FRAME_H
+        self.images['death_shadow'].clip_draw(frame * FRAME_W, row, FRAME_W, FRAME_H, sx, sy, w, h)
+        self.images['death'].clip_draw(frame * FRAME_W, row, FRAME_W, FRAME_H, sx, sy, w, h)
 
     def draw_idle_frame(self, frame):
         """Idle 프레임 한 장을 그린다. 사격 중이면 서서 사격 시트를 마우스 방향(8방향)으로,

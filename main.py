@@ -10,6 +10,7 @@ from objects.inventory_ui import InventoryUI
 from objects.laser import LaserSight
 from objects.loot import describe, loot_spot, open_spot, take_from_spot
 from objects.loot_panel import LootPanel
+from objects.map_select import MapChoice, MapSelectUI
 from objects.player import Player
 from objects.tile_map import TileMap
 from objects.title_screen import TitleScreen
@@ -36,6 +37,12 @@ MAP_EXITS = {
         (24, 14, 24, 16),   # 오른쪽 도로 끝
     ],
 }
+# 출구에서 고를 수 있는 지역: (MAPS 이름, 화면 이름, 설명 줄 목록)
+EXIT_DESTINATIONS = (
+    ('farm_big', '빅팜', ('넓은 농장 지대.', '헛간과 창고가 흩어져 있다.')),
+    ('factory', '공장', ('버려진 공장 단지.', '건물이 크고 통로가 좁다.')),
+    ('harbor', '항구', ('바다를 낀 가장 넓은 지역.', '창고와 부두가 늘어서 있다.')),
+)
 LOOT_DIST = 40  # 플레이어 발밑에서 파밍 지점 칸까지 이 거리(px) 이내면 옆에 파밍 창이 뜬다
 DEBUG_DAMAGE = 25   # F4(테스트용)를 누르면 받는 피해 (사망/게임 오버 확인용, 적 구현 전 임시)
 
@@ -96,6 +103,10 @@ class Game:
         self.farming_hud = FarmingHud(WINDOW_W, WINDOW_H)   # 획득 알림
         self.loot_panel = LootPanel(WINDOW_W, WINDOW_H, self.inventory_ui)   # 가까운 파밍 지점 옆 내용물 창
         self.game_over = GameOverScreen(WINDOW_W, WINDOW_H)  # 사망 후 화면 (맨 위에 그림)
+        map_paths = dict(MAPS)
+        self.map_select = MapSelectUI(WINDOW_W, WINDOW_H, [MapChoice(key, map_paths[key], title, desc)
+                                                           for key, title, desc in EXIT_DESTINATIONS])
+        self.exit_armed = True      # 출구 밖으로 나갔다 다시 들어와야 지역 이동 창이 또 열린다
         self.play_time = 0.0    # 살아 있던 시간 (게임 오버 화면의 생존 시간)
         self.cursor_shown = False   # 게임 오버 화면에서 시스템 커서를 켰는지
 
@@ -106,6 +117,12 @@ class Game:
         if self.player.dead:
             # 사망 후에는 게임 입력(이동/인벤토리/파밍/맵 전환)을 받지 않고 게임 오버 화면만 입력을 받는다
             return self.game_over.handle_event(event)
+        if self.map_select.is_open:
+            # 지역 이동 창이 열린 동안에는 창만 입력을 받는다
+            result = self.map_select.handle_event(event)
+            if result == 'CANCEL':
+                self.close_map_select()
+            return None
         taken, index = self.loot_panel.handle_event(event)
         if taken:
             # 파밍 창 위에서 누른 마우스 버튼은 사격/조준/인벤토리 대신 파밍 창이 받는다 (우클릭 = 가져가기)
@@ -149,6 +166,42 @@ class Game:
         """F1 디버그: 출구 칸 (초록)."""
         for l, b, r, t in self.exit_rects:
             draw_rectangle(l - camera.x + 2, b - camera.y + 2, r - camera.x - 3, t - camera.y - 3, 0, 255, 0)
+
+    def open_map_select(self):
+        """출구에 들어가면 지역 이동 창을 연다. 플레이어 입력을 멈추고 시스템 커서를 보여 준다."""
+        if self.inventory_ui.is_open:
+            self.inventory_ui.close()
+        self.player.release_inputs()
+        self.map_select.open()
+        self.exit_armed = False
+        show_cursor()
+
+    def close_map_select(self):
+        """취소: 창만 닫는다. 출구 칸에서 벗어났다가 다시 들어오면 또 열린다."""
+        self.map_select.close()
+        hide_cursor()
+
+    def close_window(self):
+        """ESC: 열린 창(지역 이동 / 인벤토리)이 있으면 닫고 True, 없으면 False."""
+        if self.map_select.is_open:
+            self.close_map_select()
+            return True
+        if self.inventory_ui.is_open:
+            self.close_inventory()
+            return True
+        return False
+
+    def update_exit(self):
+        """출구 칸에 들어가면 지역 이동 창을 연다 (나갔다 들어올 때마다 한 번)."""
+        if self.player.dead:
+            if self.map_select.is_open:
+                self.map_select.close()
+            return
+        inside = self.at_exit()
+        if not inside:
+            self.exit_armed = True
+        elif self.exit_armed and not self.map_select.is_open:
+            self.open_map_select()
 
     def toggle_inventory(self):
         """인벤토리 창을 열고 닫는다. 열 때는 플레이어 입력을 멈추고 시스템 커서를 보여 준다."""
@@ -216,6 +269,7 @@ class Game:
         self.status_hud.update(dt)
         self.update_loot_panel()
         self.farming_hud.update(dt)
+        self.update_exit()
 
     def update_loot_panel(self):
         """가까운 파밍 지점이 있으면 내용물을 정하고(처음 한 번) 그 옆에 파밍 창을 띄운다."""
@@ -245,8 +299,9 @@ class Game:
             self.inventory_ui.draw_overlay()    # 끌고 있는 아이템 / 툴팁은 파밍 창보다 위에
         else:
             self.loot_panel.draw()
-            if not self.player.dead:
-                self.crosshair.draw()       # 죽으면 조준선을 숨긴다
+            if not self.player.dead and not self.map_select.is_open:
+                self.crosshair.draw()
+        self.map_select.draw()       # 죽으면 조준선을 숨긴다
         self.game_over.draw()
 
 
@@ -271,9 +326,7 @@ def main():
             if event.type == SDL_QUIT:
                 running = False
             elif event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE:
-                if game is not None and game.inventory_ui.is_open:
-                    game.close_inventory()   # 인벤토리가 열려 있으면 ESC는 창만 닫는다
-                else:
+                if game is None or not game.close_window():   # 창이 열려 있으면 ESC는 창만 닫는다
                     running = False
             elif game is None:
                 if title.handle_event(event) == 'START':

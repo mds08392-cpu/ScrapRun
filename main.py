@@ -84,6 +84,8 @@ class Game:
         self.show_collision = False  # F1: 벽 칸 / 덩어리 / 실내 영역 / 피벗 / 파밍 지점 / 충돌 박스 디버그 표시
 
     def handle_event(self, event):
+        if self.player.dead:
+            return      # 사망 후에는 게임 입력(이동/인벤토리/파밍/맵 전환)을 받지 않는다
         if event.type == SDL_KEYDOWN and event.key == SDLK_F1:
             self.show_collision = not self.show_collision
         elif event.type == SDL_KEYDOWN and event.key == SDLK_F3:
@@ -133,12 +135,14 @@ class Game:
 
     def update(self, dt):
         self.world.update(dt)
+        if self.player.dead and self.inventory_ui.is_open:
+            self.close_inventory()      # 인벤토리를 연 채로 죽으면 창을 닫는다
         self.tile_map.update_occlusion(self.player.x, self.player.sort_y)  # 건물 안이면 플레이어를 건물 위에 그림
         camera.follow(*self.player.camera_target())   # 배율 조준 중이면 마우스 쪽으로 더 본다
         self.crosshair.update(dt)
         self.inventory_ui.update(dt)
         self.status_hud.update(dt)
-        self.farming_hud.target = None if self.inventory_ui.is_open else self.nearby_spot()
+        self.farming_hud.target = None if self.inventory_ui.is_open or self.player.dead else self.nearby_spot()
         self.farming_hud.update(dt)
 
     def draw(self):
@@ -155,8 +159,8 @@ class Game:
         self.farming_hud.draw()
         if self.inventory_ui.is_open:
             self.inventory_ui.draw()
-        else:
-            self.crosshair.draw()
+        elif not self.player.dead:
+            self.crosshair.draw()       # 죽으면 조준선을 숨긴다
 
 
 def main():

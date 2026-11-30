@@ -535,6 +535,8 @@ class Player:
 
     def handle_event(self, event):
         """마우스/WASD/Shift/Space/R 입력을 처리하고 이동·달리기·대시 시 상태 머신에 이벤트를 전달한다."""
+        if self.dead:
+            return      # 사망 후에는 어떤 입력도 받지 않는다
         if event.type in (SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP):
             self.handle_mouse_event(event)
             return
@@ -783,6 +785,8 @@ class Player:
         if self.dash_cooldown > 0:
             self.dash_cooldown -= dt
         self.state_machine.update()
+        if self.dead:
+            return      # 사망 후에는 쓰러지는 애니메이션만 진행 (스태미너/허기/사격/재장전 멈춤)
         self.update_stamina(dt)
         self.update_hunger(dt)
 

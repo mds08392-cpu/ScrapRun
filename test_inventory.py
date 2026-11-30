@@ -104,6 +104,37 @@ def test_loot_spot_keeps_leftover():
     assert gained == [('scrap', 3)] and not left and spot.items == []
 
 
+def test_open_spot_rolls_once():
+    import random
+    from objects.loot import open_spot
+    spot = _Spot()
+    rng = random.Random(2)
+    first = list(open_spot(spot, rng))
+    for _ in range(5):
+        assert open_spot(spot, rng) == first      # 한 번 정한 내용물은 바뀌지 않는다
+
+
+def test_take_from_spot_one_entry():
+    from objects.loot import take_from_spot
+    spot = _Spot()
+    spot.items = [('scrap', 2), (AMMO_ID, 10)]
+    inv = Inventory(2, 1)
+    assert take_from_spot(spot, 1, inv) == (10, False)
+    assert spot.items == [('scrap', 2)] and inv.count(AMMO_ID) == 10
+    assert take_from_spot(spot, 5, inv) == (0, False)        # 없는 칸
+    assert take_from_spot(spot, 0, inv) == (2, False) and spot.items == []
+
+
+def test_take_from_spot_bag_full_keeps_rest():
+    from objects.loot import take_from_spot
+    spot = _Spot()
+    spot.items = [('scrap', 3)]
+    inv = Inventory(1, 1)
+    inv.add('bandage', 1)                                    # 가방 꽉 참
+    assert take_from_spot(spot, 0, inv) == (0, True)
+    assert spot.items == [('scrap', 3)]                      # 상자에 그대로 남는다
+
+
 def test_loot_spot_sometimes_empty():
     import random
     from objects.loot import LOOT_CHANCE, loot_spot

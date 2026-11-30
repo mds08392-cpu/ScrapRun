@@ -2,7 +2,9 @@
 #
 # 파밍 지점을 처음 열 때 LOOT_CHANCE 확률로만 roll_loot()로 내용물을 정하고 spot.items에 넣어 둔다
 # (나머지는 빈 상자: '아무것도 없습니다').
-# loot_spot()은 내용물을 인벤토리에 옮기고, 가방이 가득 차서 못 넣은 것은 상자에 남긴다 (다시 E로 챙길 수 있다).
+# 파밍 지점 근처에 가면 open_spot()으로 내용물을 정하고 파밍 창(objects/loot_panel.py)에 보여 준다.
+# take_from_spot()은 창에서 우클릭한 한 묶음을, loot_spot()은 전부를 인벤토리에 옮긴다.
+# 가방이 가득 차서 못 넣은 것은 상자에 남긴다 (다시 가져갈 수 있다).
 
 import random
 
@@ -63,11 +65,32 @@ def roll_loot(rand=random):
     return list(result.items())
 
 
-def loot_spot(spot, inventory, rand=random):
-    """파밍 지점의 내용물을 인벤토리로 옮긴다. 처음 열면 내용물을 만든다.
-    반환: (얻은 [(id, 개수)], 가방이 가득 차서 남긴 것이 있으면 True)"""
+def open_spot(spot, rand=random):
+    """파밍 지점을 처음 열면 내용물을 정한다 (LOOT_CHANCE 확률로만 아이템, 나머지는 빈 상자).
+    이미 열어 본 지점은 그대로 둔다. 반환: 내용물 [(id, 개수)]"""
     if spot.items is None:
         spot.items = roll_loot(rand) if rand.random() < LOOT_CHANCE else []
+    return spot.items
+
+
+def take_from_spot(spot, index, inventory):
+    """파밍 지점 내용물 중 index번째 묶음을 인벤토리로 옮긴다. 다 못 넣으면 남은 개수만 상자에 남긴다.
+    반환: (얻은 개수, 가방이 가득 차서 남긴 것이 있으면 True)"""
+    if spot.items is None or not 0 <= index < len(spot.items):
+        return 0, False
+    item_id, count = spot.items[index]
+    left = inventory.add(item_id, count)
+    if left > 0:
+        spot.items[index] = (item_id, left)
+    else:
+        del spot.items[index]
+    return count - left, left > 0
+
+
+def loot_spot(spot, inventory, rand=random):
+    """파밍 지점의 내용물을 전부 인벤토리로 옮긴다. 처음 열면 내용물을 만든다.
+    반환: (얻은 [(id, 개수)], 가방이 가득 차서 남긴 것이 있으면 True)"""
+    open_spot(spot, rand)
     gained, left_items = [], []
     for item_id, count in spot.items:
         left = inventory.add(item_id, count)

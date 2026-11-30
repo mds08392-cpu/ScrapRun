@@ -1,6 +1,7 @@
 # 파밍 지점(상자) 전리품 (순수 데이터/로직, pico2d 없음 -> test_inventory.py에서 테스트)
 #
-# 파밍 지점을 처음 열 때 roll_loot()로 내용물을 정하고 spot.items에 넣어 둔다.
+# 파밍 지점을 처음 열 때 LOOT_CHANCE 확률로만 roll_loot()로 내용물을 정하고 spot.items에 넣어 둔다
+# (나머지는 빈 상자: '아무것도 없습니다').
 # loot_spot()은 내용물을 인벤토리에 옮기고, 가방이 가득 차서 못 넣은 것은 상자에 남긴다 (다시 E로 챙길 수 있다).
 
 import random
@@ -8,17 +9,18 @@ import random
 from objects.gun_parts import PARTS, RARITY_COMMON, RARITY_RARE, RARITY_EPIC
 from objects.inventory import AMMO_ID, FOOD_IDS, ITEMS
 
-LOOT_ROLLS = (1, 3)        # 상자 하나에서 나오는 아이템 묶음 수 (최소, 최대)
+LOOT_CHANCE = 0.35         # 파밍 지점에 아이템이 들어 있을 확률 (나머지는 빈 상자)
+LOOT_ROLLS = (1, 2)        # 상자 하나에서 나오는 아이템 묶음 수 (최소, 최대)
 
 # (가중치, 아이템 id, 최소 개수, 최대 개수)
 # 'part'는 희귀도 확률(PART_RARITY_WEIGHTS)로 파츠 하나, 'food'는 FOOD_RARITY_WEIGHT 가중치로 음식 한 종류
 LOOT_TABLE = (
-    (35, AMMO_ID, 15, 40),
-    (30, 'food', 1, 2),
-    (20, 'scrap', 1, 4),
-    (12, 'bandage', 1, 2),
-    (4, 'medkit', 1, 1),
-    (15, 'part', 1, 1),
+    (30, AMMO_ID, 5, 15),
+    (30, 'food', 1, 1),
+    (20, 'scrap', 1, 2),
+    (10, 'bandage', 1, 1),
+    (3, 'medkit', 1, 1),
+    (8, 'part', 1, 1),
 )
 PART_RARITY_WEIGHTS = ((70, RARITY_COMMON), (25, RARITY_RARE), (5, RARITY_EPIC))
 FOOD_RARITY_WEIGHT = {RARITY_COMMON: 10, RARITY_RARE: 4, RARITY_EPIC: 1}   # 음식 한 종류당 가중치
@@ -65,7 +67,7 @@ def loot_spot(spot, inventory, rand=random):
     """파밍 지점의 내용물을 인벤토리로 옮긴다. 처음 열면 내용물을 만든다.
     반환: (얻은 [(id, 개수)], 가방이 가득 차서 남긴 것이 있으면 True)"""
     if spot.items is None:
-        spot.items = roll_loot(rand)
+        spot.items = roll_loot(rand) if rand.random() < LOOT_CHANCE else []
     gained, left_items = [], []
     for item_id, count in spot.items:
         left = inventory.add(item_id, count)

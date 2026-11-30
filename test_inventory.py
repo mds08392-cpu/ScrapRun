@@ -86,7 +86,7 @@ def test_roll_loot_valid():
     rng = random.Random(1)
     for _ in range(200):
         loot = roll_loot(rng)
-        assert 1 <= len(loot) <= 3
+        assert 1 <= len(loot) <= 2
         assert all(item_id in ITEMS and n >= 1 for item_id, n in loot)
 
 
@@ -102,6 +102,19 @@ def test_loot_spot_keeps_leftover():
     inv.take(0)
     gained, left = loot_spot(spot, inv)
     assert gained == [('scrap', 3)] and not left and spot.items == []
+
+
+def test_loot_spot_sometimes_empty():
+    import random
+    from objects.loot import LOOT_CHANCE, loot_spot
+    rng = random.Random(7)
+    filled = 0
+    for _ in range(1000):
+        spot = _Spot()
+        gained, _left = loot_spot(spot, Inventory(6, 4), rng)
+        filled += bool(gained)
+        assert spot.items == []                    # 비었든 다 챙겼든 상자는 빈다
+    assert abs(filled / 1000 - LOOT_CHANCE) < 0.05   # 일부 지점에만 아이템이 있다
 
 
 def test_foods_valid():

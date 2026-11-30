@@ -6,19 +6,22 @@
 import random
 
 from objects.gun_parts import PARTS, RARITY_COMMON, RARITY_RARE, RARITY_EPIC
-from objects.inventory import AMMO_ID, ITEMS
+from objects.inventory import AMMO_ID, FOOD_IDS, ITEMS
 
 LOOT_ROLLS = (1, 3)        # 상자 하나에서 나오는 아이템 묶음 수 (최소, 최대)
 
-# (가중치, 아이템 id, 최소 개수, 최대 개수). 'part'는 희귀도 확률(PART_RARITY_WEIGHTS)로 파츠 하나
+# (가중치, 아이템 id, 최소 개수, 최대 개수)
+# 'part'는 희귀도 확률(PART_RARITY_WEIGHTS)로 파츠 하나, 'food'는 FOOD_RARITY_WEIGHT 가중치로 음식 한 종류
 LOOT_TABLE = (
-    (40, AMMO_ID, 15, 40),
-    (25, 'scrap', 1, 4),
-    (15, 'bandage', 1, 2),
-    (5, 'medkit', 1, 1),
+    (35, AMMO_ID, 15, 40),
+    (30, 'food', 1, 2),
+    (20, 'scrap', 1, 4),
+    (12, 'bandage', 1, 2),
+    (4, 'medkit', 1, 1),
     (15, 'part', 1, 1),
 )
 PART_RARITY_WEIGHTS = ((70, RARITY_COMMON), (25, RARITY_RARE), (5, RARITY_EPIC))
+FOOD_RARITY_WEIGHT = {RARITY_COMMON: 10, RARITY_RARE: 4, RARITY_EPIC: 1}   # 음식 한 종류당 가중치
 
 
 def _weighted(entries, rand):
@@ -39,6 +42,12 @@ def roll_part(rand=random):
     return rand.choice(ids)
 
 
+def roll_food(rand=random):
+    """희귀도 가중치로 음식 아이템 id 하나를 고른다 (흔한 음식일수록 잘 나온다)."""
+    entries = [(FOOD_RARITY_WEIGHT[ITEMS[i].rarity], i) for i in FOOD_IDS]
+    return _weighted(entries, rand)[1]
+
+
 def roll_loot(rand=random):
     """상자 내용물 [(아이템 id, 개수)]를 만든다. 같은 아이템은 한 묶음으로 합친다."""
     result = {}
@@ -46,6 +55,8 @@ def roll_loot(rand=random):
         _, item_id, lo, hi = _weighted(LOOT_TABLE, rand)
         if item_id == 'part':
             item_id = roll_part(rand)
+        elif item_id == 'food':
+            item_id = roll_food(rand)
         result[item_id] = result.get(item_id, 0) + rand.randint(lo, hi)
     return list(result.items())
 

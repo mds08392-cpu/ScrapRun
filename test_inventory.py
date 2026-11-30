@@ -123,6 +123,16 @@ def test_sort_puts_food_after_consumables():
     assert [s.item_id for s in inv.slots[:3]] == ['bandage', 'apple', 'scrap']
 
 
+def test_loot_drops_food():
+    import random
+    from objects.inventory import FOOD_IDS
+    from objects.loot import roll_food, roll_loot
+    rng = random.Random(3)
+    seen = {roll_food(rng) for _ in range(500)}
+    assert seen == set(FOOD_IDS)                  # 10종 모두 나온다
+    assert any(i in FOOD_IDS for _ in range(50) for i, _n in roll_loot(rng))
+
+
 if __name__ == '__main__':
     tests = [v for k, v in dict(globals()).items() if k.startswith('test_') and callable(v)]
     for t in tests:

@@ -8,7 +8,7 @@ from core.state_machine import StateMachine
 from core.world import World
 from objects.bullet import spawn_shot
 from objects.gun import Gun
-from objects.gun_parts import parts_for_slot
+from objects.inventory import AMMO_ID, Inventory
 from objects.player_states import *
 
 WINDOW_W, WINDOW_H = 960, 720
@@ -56,10 +56,15 @@ SHOOT_MIN_TIME = 0.25   # 좌클릭을 짧게 눌러도 사격 애니메이션�
 # 재장전 (R키 또는 탄창이 비면 자동). Idle/Walk에서만 가능, Run/Dash에 들어가면 취소
 # 재장전 시간은 총 능력치 gun.stat('reload_time') (탄창 파츠로 변함). 재장전 애니메이션 8프레임이 이 시간 동안 한 번 재생된다
 RELOAD_KEYS = (SDLK_r,)
-START_RESERVE_AMMO = 90 # 예비 탄약 시작값 (인벤토리 구현 전 임시값, 추후 인벤의 총알 수로 교체)
 
-# 파츠 테스트 키 (인벤토리 구현 전 임시): 누를 때마다 슬롯의 파츠를 없음 -> 1번 -> 2번 ... -> 없음 순으로 바꾼다
-PART_CYCLE_KEYS = {SDLK_F5: 'grip', SDLK_F6: 'sight', SDLK_F7: 'muzzle', SDLK_F8: 'magazine'}
+# 게임 시작 시 인벤토리에 들어 있는 아이템 (id, 개수). 예비 탄약 = 인벤토리의 소총 탄약 수
+START_ITEMS = (
+    (AMMO_ID, 90),
+    ('bandage', 3),
+    ('grip_vertical', 1),
+    ('sight_reddot', 1),
+    ('mag_extended', 1),
+)
 
 # 이동 입력 (dir_x, dir_y) -> 8방향 이름 (걸으며 재장전 시트용)
 MOVE_DIR8 = {
@@ -157,7 +162,10 @@ class Player:
         # 전투 데이터
         self.hp = self.max_hp = 100
         self.ammo = self.max_ammo        # 탄창 용량은 총 능력치 (max_ammo 프로퍼티)
-        self.reserve_ammo = START_RESERVE_AMMO   # 예비 탄약 (추후 인벤토리 총알로 교체)
+        # 인벤토리 (예비 탄약은 인벤토리의 소총 탄약, reserve_ammo 프로퍼티)
+        self.inventory = Inventory()
+        for item_id, count in START_ITEMS:
+            self.inventory.add(item_id, count)
         self.shoot_cooldown = 0.0   # 다음 발사까지 남은 시간
         self.reload_timer = 0.0     # 재장전 남은 시간
         self.reload_duration = self.gun.stat('reload_time')   # 이번 재장전 전체 시간 (시작할 때 정함)
@@ -208,6 +216,17 @@ class Player:
         """탄창 용량 = 총 능력치 mag_size (탄창 파츠로 변함)."""
         return self.gun.stat('mag_size')
 
+    @property
+    def reserve_ammo(self):
+        """예비 탄약 = 인벤토리에 있는 소총 탄약 수."""
+        return self.inventory.count(AMMO_ID)
+
+    def heal(self, amount):
+        """체력을 amount만큼 회복한다 (최대 체력까지). 실제 회복량을 반환한다."""
+        old = self.hp
+        self.hp = min(self.max_hp, self.hp + amount)
+        return self.hp - old
+
     def equip_part(self, part):
         """총에 파츠를 단다. 원래 있던 파츠(없으면 None)를 반환한다."""
         old = self.gun.equip(part)
@@ -220,25 +239,15 @@ class Player:
         self.on_parts_changed(slot)
         return old
 
-    def cycle_part(self, slot):
-        """(테스트용) slot의 파츠를 등록 순서대로 다음 것으로 바꾼다. 마지막 다음은 '없음'."""
-        options = [None] + parts_for_slot(slot)
-        cur = self.gun.parts[slot]
-        nxt = options[(options.index(cur) + 1) % len(options)]
-        if nxt is None:
-            self.unequip_part(slot)
-        else:
-            self.equip_part(nxt)
-        return nxt
-
     def on_parts_changed(self, slot):
-        """탄창을 바꾸면 재장전을 취소하고, 탄창 용량을 넘는 탄은 예비 탄약으로 돌려보낸다."""
+        """탄창을 바꾸면 재장전을 취소하고, 탄창 용량을 넘는 탄은 인벤토리 탄약으로 돌려보낸다.
+        (인벤토리가 꽉 차서 못 넣은 탄은 탄창에 그대로 남겨 두어 탄을 잃지 않는다)"""
         if slot != 'magazine':
             return
         self.cancel_reload()
         if self.ammo > self.max_ammo:
-            self.reserve_ammo += self.ammo - self.max_ammo
-            self.ammo = self.max_ammo
+            left = self.inventory.add(AMMO_ID, self.ammo - self.max_ammo)
+            self.ammo = self.max_ammo + left
 
     @property
     def sort_y(self):
@@ -406,11 +415,6 @@ class Player:
             self.handle_mouse_event(event)
             return
 
-        # F5~F8: 파츠 바꾸기 (테스트용)
-        if event.type == SDL_KEYDOWN and event.key in PART_CYCLE_KEYS:
-            self.cycle_part(PART_CYCLE_KEYS[event.key])
-            return
-
         # R: 재장전
         if event.type == SDL_KEYDOWN and event.key in RELOAD_KEYS:
             self.start_reload()
@@ -550,10 +554,8 @@ class Player:
             self.reload_timer = 0.0
 
     def finish_reload(self):
-        """재장전 시간이 끝나면 예비 탄약에서 탄창을 채우고, 누르고 있던 조준/사격을 다시 시작한다."""
-        loaded = min(self.max_ammo - self.ammo, self.reserve_ammo)
-        self.ammo += loaded
-        self.reserve_ammo -= loaded
+        """재장전 시간이 끝나면 인벤토리 탄약에서 탄창을 채우고, 누르고 있던 조준/사격을 다시 시작한다."""
+        self.ammo += self.inventory.remove(AMMO_ID, max(0, self.max_ammo - self.ammo))
         self.action = ACTION_NONE
         self.reload_timer = 0.0
         if self.aim_held:

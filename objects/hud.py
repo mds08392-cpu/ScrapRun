@@ -200,7 +200,7 @@ class GunPartsHud:
 
         x = l + PARTS_PAD
         y = t - PARTS_PAD - PARTS_LINE_H / 2
-        self.font.draw(x, y, f'{gun.name} 파츠  (F5~F8 교체, F3 숨김)', TEXT_TITLE)
+        self.font.draw(x, y, f'{gun.name} 파츠  (I 인벤토리, F3 숨김)', TEXT_TITLE)
         y -= PARTS_LINE_H
         for slot in SLOTS:
             part = gun.parts[slot]

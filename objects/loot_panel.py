@@ -10,7 +10,8 @@ from objects.title_screen import _fill, _frame, text_width
 
 # 파밍 창: 플레이어가 파밍 지점 근처에 가면 지점 옆에 내용물 칸을 보여 준다.
 # 플레이어 반대쪽에 띄워서 캐릭터를 가리지 않는다. 인벤토리가 열려 있으면 인벤토리 창 오른쪽에 붙인다.
-# 칸을 우클릭하면 그 아이템을 인벤토리로 가져간다. 창 위에서 누른 마우스 버튼은 사격/조준으로 넘기지 않는다.
+# 칸을 우클릭하면 그 아이템을, E를 누르면 전부를 인벤토리로 가져간다.
+# 마우스를 올리면 인벤토리와 같은 툴팁을 보여 준다. 창 위에서 누른 마우스 버튼은 사격/조준으로 넘기지 않는다.
 # UI라서 World에 넣지 않고 Game.draw에서 직접 그린다. 좌표는 화면 좌표(왼쪽 아래 원점).
 
 COLS = 2                # 한 줄 칸 수
@@ -26,8 +27,9 @@ TOP_MARGIN = 92         # 화면 위쪽은 상태 HUD(체력/스태미너/허기
 class LootPanel:
     """Game이 매 프레임 set_spot()으로 가까운 파밍 지점을 정해 주면 그 내용물을 칸으로 그린다."""
 
-    def __init__(self, view_w, view_h):
+    def __init__(self, view_w, view_h, inventory_ui):
         self.view_w, self.view_h = view_w, view_h
+        self.inventory_ui = inventory_ui    # 툴팁 그리기를 빌려 쓴다
         self.font = _load_font(14)
         self.font_small = _load_font(12)
         self.spot = None            # 보여 줄 파밍 지점 (없으면 None = 창 숨김)
@@ -135,6 +137,9 @@ class LootPanel:
         _frame(self.l, self.b, self.r, self.t, BORDER_COLOR, 2)
         self._text(self.font, self.l + PAD, self.t - HEAD_H // 2, '파밍', TEXT_TITLE)
         items = self.items
+        if items and self.font_small is not None:
+            s = 'E: 모두'
+            self.font_small.draw(self.r - PAD - text_width(self.font_small, s), self.t - HEAD_H // 2, s, TEXT_DIM)
         hover = self.hit_test(*self.mouse)
         self._text(self.font_small, self.l + PAD, self.b + FOOT_H // 2 + 2,
                    '우클릭: 가져가기' if items else '', TEXT_DIM)
@@ -143,3 +148,7 @@ class LootPanel:
             self._text(self.font_small, self.l + PAD + 4, (b + t) / 2, '비어 있음', TEXT_DIM)
         for i in range(len(items)):
             self.draw_slot(i, i == hover)
+        if hover is not None:
+            item_id, count = items[hover]
+            ui = self.inventory_ui
+            ui.draw_lines(ui.item_lines(ITEMS[item_id], count, '우클릭: 가져가기'), self.mouse)

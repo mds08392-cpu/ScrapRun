@@ -493,34 +493,44 @@ class InventoryUI:
             lines.append(cur)
         return lines
 
-    def tooltip_lines(self, where):
-        """툴팁 줄 목록 [(글자, 색, 폰트)]."""
-        item = self.item_at(where)
+    def item_lines(self, item, count=1, hint=None):
+        """아이템 툴팁 줄 목록 [(글자, 색, 폰트)]: 이름(희귀도 색), 종류(+개수), 설명, 조작 안내.
+        파밍 창(objects/loot_panel.py)도 이 함수로 툴팁을 만든다."""
         lines = [(item.name, RARITY_COLOR[item.rarity] if item.rarity != RARITY_COMMON else TEXT_MAIN, self.font)]
         sub = KIND_NAMES[item.kind]
         if item.kind == KIND_PART:
             sub = f'{sub} - {SLOT_NAMES[item.part.slot]}'
-        if where[0] == 'grid':
-            stack = self.player.inventory.slots[where[1]]
-            if stack.count > 1:
-                sub += f'   x{stack.count}'
+        if count > 1:
+            sub += f'   x{count}'
         lines.append((sub, TEXT_LABEL, self.font_small))
         for line in self.wrap(self.font_small, item.desc, TOOLTIP_W - 2 * TOOLTIP_PAD):
             lines.append((line, TEXT_MAIN, self.font_small))
-        if where[0] == 'equip':
-            lines.append(('우클릭: 해제', TEXT_DIM, self.font_small))
-        elif item.kind == KIND_PART:
-            lines.append(('우클릭: 장착', TEXT_DIM, self.font_small))
-        elif item.kind == KIND_CONSUMABLE:
-            lines.append(('우클릭: 사용', TEXT_DIM, self.font_small))
-        elif item.kind == KIND_FOOD:
-            lines.append(('우클릭: 먹기', TEXT_DIM, self.font_small))
+        if hint:
+            lines.append((hint, TEXT_DIM, self.font_small))
         return lines
 
+    def tooltip_lines(self, where):
+        """인벤토리 칸 툴팁 줄 목록."""
+        item = self.item_at(where)
+        count = self.player.inventory.slots[where[1]].count if where[0] == 'grid' else 1
+        hint = None
+        if where[0] == 'equip':
+            hint = '우클릭: 해제'
+        elif item.kind == KIND_PART:
+            hint = '우클릭: 장착'
+        elif item.kind == KIND_CONSUMABLE:
+            hint = '우클릭: 사용'
+        elif item.kind == KIND_FOOD:
+            hint = '우클릭: 먹기'
+        return self.item_lines(item, count, hint)
+
     def draw_tooltip(self, where):
-        lines = self.tooltip_lines(where)
+        self.draw_lines(self.tooltip_lines(where), self.mouse)
+
+    def draw_lines(self, lines, mouse):
+        """툴팁 상자를 마우스 옆에 그린다 (화면 오른쪽을 넘으면 왼쪽에)."""
         h = TOOLTIP_PAD * 2 + len(lines) * TOOLTIP_LINE_H
-        mx, my = self.mouse
+        mx, my = mouse
         l, t = mx + 18, my - 12
         if l + TOOLTIP_W > self.view_w:
             l = mx - 18 - TOOLTIP_W
@@ -597,11 +607,17 @@ class InventoryUI:
             self._text(self.font_small, self.l + PAD, foot_y,
                        '드래그: 이동/장착    우클릭: 장착·해제·사용·먹기    I / ESC: 닫기', TEXT_DIM)
 
-        # 끌고 있는 아이템은 마우스 위치에, 아니면 마우스 아래 아이템 툴팁
+    def draw_overlay(self):
+        """끌고 있는 아이템은 마우스 위치에, 아니면 마우스 아래 아이템 툴팁.
+        파밍 창보다 위에 보이도록 Game이 draw()와 따로, 파밍 창 다음에 부른다."""
+        if not self.is_open:
+            return
+        inv = self.player.inventory
+        hover = self.hit_test(*self.mouse)
         if self.drag is not None:
             if self.drag[0] == 'grid':
                 self.draw_stack(inv.slots[self.drag[1]], *self.mouse)
             else:
-                draw_item_icon(drag_item, *self.mouse)
+                draw_item_icon(self.item_at(self.drag), *self.mouse)
         elif self.item_at(hover) is not None:
             self.draw_tooltip(hover)

@@ -83,7 +83,7 @@ class Game:
         self.laser = LaserSight(self.player)      # 레이저 도트 파츠를 달았을 때만 보임 (y축 정렬 없이 월드 위에)
         self.inventory_ui = InventoryUI(self.player, WINDOW_W, WINDOW_H)   # I키 인벤토리 창 (맨 위에 그림)
         self.farming_hud = FarmingHud(WINDOW_W, WINDOW_H)   # 획득 알림
-        self.loot_panel = LootPanel(WINDOW_W, WINDOW_H)     # 가까운 파밍 지점 옆 내용물 창
+        self.loot_panel = LootPanel(WINDOW_W, WINDOW_H, self.inventory_ui)   # 가까운 파밍 지점 옆 내용물 창
         self.game_over = GameOverScreen(WINDOW_W, WINDOW_H)  # 사망 후 화면 (맨 위에 그림)
         self.play_time = 0.0    # 살아 있던 시간 (게임 오버 화면의 생존 시간)
         self.cursor_shown = False   # 게임 오버 화면에서 시스템 커서를 켰는지
@@ -112,8 +112,8 @@ class Game:
             self.tile_map = load_map(self.world, self.player, MAPS[self.map_index][1], self.tile_map)
         elif event.type == SDL_KEYDOWN and event.key == SDLK_i:
             self.toggle_inventory()
-        elif event.type == SDL_KEYDOWN and event.key == SDLK_e and not self.inventory_ui.is_open:
-            self.try_loot()
+        elif event.type == SDL_KEYDOWN and event.key == SDLK_e:
+            self.try_loot()     # 인벤토리를 연 채로도 E = 파밍 창 전부 가져가기
         elif self.inventory_ui.is_open:
             self.inventory_ui.handle_event(event)   # 창이 열린 동안에는 플레이어가 입력을 받지 않는다
         else:
@@ -132,20 +132,23 @@ class Game:
         """플레이어 발밑 근처의 파밍 지점 (없으면 None). 빈 지점도 반환한다 (창에 '비어 있음')."""
         return self.tile_map.farming_spot_near(self.player.x, self.player.sort_y, LOOT_DIST)
 
+    def loot_message(self, text, warn=False):
+        """파밍 알림: 인벤토리가 열려 있으면 창 아래 줄에, 아니면 화면 위쪽에."""
+        if self.inventory_ui.is_open:
+            self.inventory_ui.notify(text)
+        else:
+            self.farming_hud.show(text, warn)
+
     def try_loot(self):
-        """E: 근처 파밍 지점의 내용물을 인벤토리에 넣고 획득 알림을 띄운다."""
-        spot = self.nearby_spot()
-        if spot is None:
-            return
-        if spot.is_empty:
+        """E: 파밍 창에 보이는 지점의 내용물을 전부 인벤토리에 넣는다."""
+        spot = self.loot_panel.spot
+        if spot is None or spot.is_empty:
             return
         gained, left_over = loot_spot(spot, self.player.inventory)
         if gained:
-            self.farming_hud.show('획득: ' + describe(gained))
+            self.loot_message('획득: ' + describe(gained))
         if left_over:
-            self.farming_hud.show('가방이 가득 차서 일부를 챙기지 못했습니다', warn=True)
-        elif not gained:
-            self.farming_hud.show('아무것도 없습니다')
+            self.loot_message('가방이 가득 차서 일부를 챙기지 못했습니다', warn=True)
 
     def take_loot(self, index):
         """파밍 창에서 우클릭한 칸의 아이템을 인벤토리로 가져오고 알림을 띄운다."""
@@ -155,9 +158,9 @@ class Game:
         item_id = spot.items[index][0]
         gained, left_over = take_from_spot(spot, index, self.player.inventory)
         if gained:
-            self.farming_hud.show('획득: ' + describe([(item_id, gained)]))
+            self.loot_message('획득: ' + describe([(item_id, gained)]))
         if left_over:
-            self.farming_hud.show('가방이 가득 차서 일부를 챙기지 못했습니다', warn=True)
+            self.loot_message('가방이 가득 차서 일부를 챙기지 못했습니다', warn=True)
 
     def close_inventory(self):
         self.inventory_ui.close()
@@ -188,7 +191,9 @@ class Game:
         spot = None if self.player.dead else self.nearby_spot()
         if spot is not None:
             open_spot(spot)
-        self.loot_panel.set_spot(spot, self.player.x)
+        ui = self.inventory_ui
+        beside = (ui.l, ui.b, ui.r, ui.t) if ui.is_open else None   # 인벤토리를 열면 그 오른쪽에 붙인다
+        self.loot_panel.set_spot(spot, self.player.x, beside)
 
     def draw(self):
         # 맵 바깥은 pico2d 기본 배경(회색 격자) 대신 어두운 색으로 덮는다
@@ -202,11 +207,14 @@ class Game:
         self.status_hud.draw()
         self.parts_hud.draw()
         self.farming_hud.draw()
-        self.loot_panel.draw()
         if self.inventory_ui.is_open:
             self.inventory_ui.draw()
-        elif not self.player.dead:
-            self.crosshair.draw()       # 죽으면 조준선을 숨긴다
+            self.loot_panel.draw()          # 인벤토리 창 옆 (어둡게 덮지 않게 창 다음에)
+            self.inventory_ui.draw_overlay()    # 끌고 있는 아이템 / 툴팁은 파밍 창보다 위에
+        else:
+            self.loot_panel.draw()
+            if not self.player.dead:
+                self.crosshair.draw()       # 죽으면 조준선을 숨긴다
         self.game_over.draw()
 
 

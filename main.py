@@ -8,7 +8,8 @@ from objects.game_over import GameOverScreen
 from objects.hud import AmmoHud, GunPartsHud, StatusHud
 from objects.inventory_ui import InventoryUI
 from objects.laser import LaserSight
-from objects.loot import describe, loot_spot
+from objects.loot import describe, loot_spot, open_spot
+from objects.loot_panel import LootPanel
 from objects.player import Player
 from objects.tile_map import TileMap
 from objects.title_screen import TitleScreen
@@ -25,7 +26,7 @@ MAPS = [
     ('harbor', 'resources/images/maps/harbor.json'),
 ]
 START_MAP = 1  # 게임 시작 시 맵 (MAPS 인덱스, default_map)
-LOOT_DIST = 40  # 플레이어 발밑에서 파밍 지점 칸까지 이 거리(px) 이내면 E로 파밍
+LOOT_DIST = 40  # 플레이어 발밑에서 파밍 지점 칸까지 이 거리(px) 이내면 옆에 파밍 창이 뜬다
 DEBUG_DAMAGE = 25   # F4(테스트용)를 누르면 받는 피해 (사망/게임 오버 확인용, 적 구현 전 임시)
 
 
@@ -81,7 +82,8 @@ class Game:
         self.parts_hud = GunPartsHud(self.player, WINDOW_W, WINDOW_H)   # 오른쪽 아래 총기 파츠/능력치 (F3 켜기/끄기)
         self.laser = LaserSight(self.player)      # 레이저 도트 파츠를 달았을 때만 보임 (y축 정렬 없이 월드 위에)
         self.inventory_ui = InventoryUI(self.player, WINDOW_W, WINDOW_H)   # I키 인벤토리 창 (맨 위에 그림)
-        self.farming_hud = FarmingHud(WINDOW_W, WINDOW_H)   # 파밍 지점 [E] 안내 + 획득 알림
+        self.farming_hud = FarmingHud(WINDOW_W, WINDOW_H)   # 획득 알림
+        self.loot_panel = LootPanel(WINDOW_W, WINDOW_H)     # 가까운 파밍 지점 옆 내용물 창
         self.game_over = GameOverScreen(WINDOW_W, WINDOW_H)  # 사망 후 화면 (맨 위에 그림)
         self.play_time = 0.0    # 살아 있던 시간 (게임 오버 화면의 생존 시간)
         self.cursor_shown = False   # 게임 오버 화면에서 시스템 커서를 켰는지
@@ -121,14 +123,15 @@ class Game:
             show_cursor()
 
     def nearby_spot(self):
-        """플레이어 발밑 근처의 아직 다 챙기지 않은 파밍 지점 (없으면 None)."""
-        spot = self.tile_map.farming_spot_near(self.player.x, self.player.sort_y, LOOT_DIST)
-        return None if spot is None or spot.is_empty else spot
+        """플레이어 발밑 근처의 파밍 지점 (없으면 None). 빈 지점도 반환한다 (창에 '비어 있음')."""
+        return self.tile_map.farming_spot_near(self.player.x, self.player.sort_y, LOOT_DIST)
 
     def try_loot(self):
         """E: 근처 파밍 지점의 내용물을 인벤토리에 넣고 획득 알림을 띄운다."""
         spot = self.nearby_spot()
         if spot is None:
+            return
+        if spot.is_empty:
             return
         gained, left_over = loot_spot(spot, self.player.inventory)
         if gained:
@@ -159,8 +162,15 @@ class Game:
         self.crosshair.update(dt)
         self.inventory_ui.update(dt)
         self.status_hud.update(dt)
-        self.farming_hud.target = None if self.inventory_ui.is_open or self.player.dead else self.nearby_spot()
+        self.update_loot_panel()
         self.farming_hud.update(dt)
+
+    def update_loot_panel(self):
+        """가까운 파밍 지점이 있으면 내용물을 정하고(처음 한 번) 그 옆에 파밍 창을 띄운다."""
+        spot = None if self.player.dead else self.nearby_spot()
+        if spot is not None:
+            open_spot(spot)
+        self.loot_panel.set_spot(spot, self.player.x)
 
     def draw(self):
         # 맵 바깥은 pico2d 기본 배경(회색 격자) 대신 어두운 색으로 덮는다
@@ -174,6 +184,7 @@ class Game:
         self.status_hud.draw()
         self.parts_hud.draw()
         self.farming_hud.draw()
+        self.loot_panel.draw()
         if self.inventory_ui.is_open:
             self.inventory_ui.draw()
         elif not self.player.dead:

@@ -1,9 +1,8 @@
 from pico2d import load_font
 
-from core.camera import camera
 from objects.title_screen import _fill, _frame, text_width
 
-# 파밍 UI: 가까운 파밍 지점 위에 "[E] 파밍" 안내, 화면 위쪽에 획득 알림
+# 파밍 획득 알림: 화면 위쪽에 잠깐 띄운다 (파밍 창은 objects/loot_panel.py)
 # UI라서 World에 넣지 않고 Game.draw에서 직접 그린다.
 
 FONT_CANDIDATES = ('C:/Windows/Fonts/malgun.ttf', 'C:/Windows/Fonts/gulim.ttc',
@@ -13,7 +12,6 @@ TOAST_TIME = 2.5            # 획득 알림을 보여 주는 시간 (초)
 TOAST_Y_FROM_TOP = 60       # 화면 위에서 알림 줄까지
 BOX_COLOR = (16, 13, 11, 200)
 BORDER_COLOR = (92, 80, 66)
-KEY_COLOR = (236, 182, 70)
 TEXT_COLOR = (235, 235, 235)
 WARN_COLOR = (235, 95, 80)
 
@@ -28,13 +26,11 @@ def _load_font(size):
 
 
 class FarmingHud:
-    """Game이 매 프레임 가까운 파밍 지점(target)을 정해 주면 그 위에 안내를 그리고,
-    show()로 받은 획득 알림을 잠깐 보여 준다."""
+    """show()로 받은 획득 알림을 잠깐 보여 준다."""
 
     def __init__(self, view_w, view_h):
         self.view_w, self.view_h = view_w, view_h
         self.font = _load_font(14)
-        self.target = None          # 안내를 띄울 파밍 지점 (없으면 None)
         self.toasts = []            # [(글자, 색, 남은 시간)]
 
     def show(self, text, warn=False):
@@ -62,10 +58,6 @@ class FarmingHud:
             x += sw
 
     def draw(self):
-        if self.target is not None:
-            spot = self.target
-            top = spot.rect[3]
-            self._box_text(int(spot.x - camera.x), int(top - camera.y + 18), [('[E] ', KEY_COLOR), ('파밍', TEXT_COLOR)])
         y = self.view_h - TOAST_Y_FROM_TOP
         for text, color, _ in self.toasts:
             self._box_text(self.view_w // 2, y, [(text, color)])

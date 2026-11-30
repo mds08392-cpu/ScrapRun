@@ -73,6 +73,14 @@ STAMINA_REGEN = 18.0        # Idle/Walk에서 초당 회복
 STAMINA_REGEN_DELAY = 0.8   # 달리기를 멈추고 이 시간(초)이 지나야 회복 시작
 STAMINA_RUN_MIN = 25.0      # 다 떨어진(탈진) 뒤 이만큼 회복해야 다시 달릴 수 있음 (0 근처에서 달리기가 끊겼다 이어졌다 하지 않게)
 
+# 허기: 시간이 지나면 줄고(달리면 더 빨리), 음식을 먹으면 찬다. 0이 되면 굶주려서 체력이 준다
+MAX_HUNGER = 100.0
+HUNGER_DECAY = MAX_HUNGER / 600.0   # 초당 감소 (가만히 있어도 10분이면 0)
+HUNGER_RUN_MULT = 2.0               # 달리는 동안 허기 감소 배율
+HUNGER_LOW = 25.0                   # 이 아래(배고픔)면 스태미너 회복 속도 절반
+HUNGER_LOW_REGEN_MULT = 0.5
+STARVE_INTERVAL = 1.0               # 허기 0일 때 이 시간(초)마다 체력 1 감소
+
 # 이동 입력 (dir_x, dir_y) -> 8방향 이름 (걸으며 재장전 시트용)
 MOVE_DIR8 = {
     (1, 0): 'right', (-1, 0): 'left', (0, 1): 'up', (0, -1): 'down',
@@ -145,6 +153,11 @@ class Player:
         self.stamina = MAX_STAMINA
         self.exhausted = False          # 스태미너가 0이 되면 True, STAMINA_RUN_MIN까지 회복하면 False
         self.since_run = STAMINA_REGEN_DELAY   # 마지막으로 달린 뒤 지난 시간 (회복 지연용)
+
+        # 허기 (100 = 배부름, 0 = 굶주림)
+        self.max_hunger = MAX_HUNGER
+        self.hunger = MAX_HUNGER
+        self.starve_timer = 0.0         # 굶주림 피해 누적 시간
 
         # 대시 (Space)
         self.dash_cooldown = 0.0        # 다음 대시까지 남은 시간
@@ -239,8 +252,29 @@ class Player:
         return not self.exhausted and self.stamina > 0
 
     def stamina_regen_rate(self):
-        """초당 스태미너 회복량 (허기 등으로 바뀔 수 있다)."""
-        return STAMINA_REGEN
+        """초당 스태미너 회복량. 배고프면(허기 HUNGER_LOW 이하) 절반."""
+        return STAMINA_REGEN * (HUNGER_LOW_REGEN_MULT if self.is_hungry() else 1.0)
+
+    def is_hungry(self):
+        return self.hunger <= HUNGER_LOW
+
+    def update_hunger(self, dt):
+        """허기를 줄이고(달리면 HUNGER_RUN_MULT배), 0이면 STARVE_INTERVAL마다 체력을 1씩 깎는다."""
+        mult = HUNGER_RUN_MULT if self.state_machine.cur_state is Run else 1.0
+        self.hunger = max(0.0, self.hunger - HUNGER_DECAY * mult * dt)
+        if self.hunger > 0:
+            self.starve_timer = 0.0
+            return
+        self.starve_timer += dt
+        while self.starve_timer >= STARVE_INTERVAL:
+            self.starve_timer -= STARVE_INTERVAL
+            self.hp = max(0, self.hp - 1)   # (사망 처리는 Death 상태 구현 시 추가)
+
+    def eat(self, amount):
+        """허기를 amount만큼 채운다. 실제로 찬 양을 반환한다."""
+        old = self.hunger
+        self.hunger = min(self.max_hunger, self.hunger + amount)
+        return self.hunger - old
 
     def update_stamina(self, dt):
         """Run이면 스태미너를 소모하고 0이 되면 탈진(걷기로 전환), Idle/Walk면 잠깐 뒤부터 회복한다."""
@@ -705,6 +739,7 @@ class Player:
             self.dash_cooldown -= dt
         self.state_machine.update()
         self.update_stamina(dt)
+        self.update_hunger(dt)
 
         self.shoot_cooldown = max(0.0, self.shoot_cooldown - dt)
         self.since_shot += dt

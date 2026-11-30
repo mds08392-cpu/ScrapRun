@@ -66,6 +66,13 @@ START_ITEMS = (
     ('mag_extended', 1),
 )
 
+# 스태미너: Shift 달리기에 쓰고, 가만히 있거나 걸을 때(Idle/Walk) 회복한다
+MAX_STAMINA = 100.0
+STAMINA_RUN_COST = 20.0     # 달리는 동안 초당 소모 (가득 찬 상태에서 5초 달릴 수 있음)
+STAMINA_REGEN = 18.0        # Idle/Walk에서 초당 회복
+STAMINA_REGEN_DELAY = 0.8   # 달리기를 멈추고 이 시간(초)이 지나야 회복 시작
+STAMINA_RUN_MIN = 25.0      # 다 떨어진(탈진) 뒤 이만큼 회복해야 다시 달릴 수 있음 (0 근처에서 달리기가 끊겼다 이어졌다 하지 않게)
+
 # 이동 입력 (dir_x, dir_y) -> 8방향 이름 (걸으며 재장전 시트용)
 MOVE_DIR8 = {
     (1, 0): 'right', (-1, 0): 'left', (0, 1): 'up', (0, -1): 'down',
@@ -132,6 +139,12 @@ class Player:
         self.face_y = 'down'    # 마지막 상하 입력
         self.last_vertical_only = True  # 마지막 이동이 상/하만이었는지 (멈췄을 때 방향 유지용)
         self.run_held = False   # Shift 누르고 있는지 (달리기)
+
+        # 스태미너 (달리기)
+        self.max_stamina = MAX_STAMINA
+        self.stamina = MAX_STAMINA
+        self.exhausted = False          # 스태미너가 0이 되면 True, STAMINA_RUN_MIN까지 회복하면 False
+        self.since_run = STAMINA_REGEN_DELAY   # 마지막으로 달린 뒤 지난 시간 (회복 지연용)
 
         # 대시 (Space)
         self.dash_cooldown = 0.0        # 다음 대시까지 남은 시간
@@ -220,6 +233,38 @@ class Player:
     def reserve_ammo(self):
         """예비 탄약 = 인벤토리에 있는 소총 탄약 수."""
         return self.inventory.count(AMMO_ID)
+
+    def can_run(self):
+        """스태미너가 남아 있고 탈진 상태가 아니면 달릴 수 있다."""
+        return not self.exhausted and self.stamina > 0
+
+    def stamina_regen_rate(self):
+        """초당 스태미너 회복량 (허기 등으로 바뀔 수 있다)."""
+        return STAMINA_REGEN
+
+    def update_stamina(self, dt):
+        """Run이면 스태미너를 소모하고 0이 되면 탈진(걷기로 전환), Idle/Walk면 잠깐 뒤부터 회복한다."""
+        state = self.state_machine.cur_state
+        if state is Run:
+            self.since_run = 0.0
+            self.stamina = max(0.0, self.stamina - STAMINA_RUN_COST * dt)
+            if self.stamina <= 0:
+                self.exhausted = True
+                self.state_machine.handle_event(('STOP_RUN', None))   # Run -> Walk
+        elif state in (Idle, Walk):
+            self.since_run += dt
+            if self.since_run >= STAMINA_REGEN_DELAY:
+                self.stamina = min(self.max_stamina, self.stamina + self.stamina_regen_rate() * dt)
+        if self.exhausted and self.stamina >= STAMINA_RUN_MIN:
+            self.exhausted = False
+
+    def restore_stamina(self, amount):
+        """스태미너를 amount만큼 회복한다. 실제 회복량을 반환한다."""
+        old = self.stamina
+        self.stamina = min(self.max_stamina, self.stamina + amount)
+        if self.exhausted and self.stamina >= STAMINA_RUN_MIN:
+            self.exhausted = False
+        return self.stamina - old
 
     def heal(self, amount):
         """체력을 amount만큼 회복한다 (최대 체력까지). 실제 회복량을 반환한다."""
@@ -426,11 +471,14 @@ class Player:
                 self.state_machine.handle_event(('DASH', None))
             return
 
-        # Shift: 이동 중일 때만 달리기 시작/종료 (Shift만 누르면 무반응)
+        # Shift: 이동 중일 때만 달리기 시작/종료 (Shift만 누르면 무반응, 스태미너가 없으면 달리기 시작 안 함)
         if event.type in (SDL_KEYDOWN, SDL_KEYUP) and event.key in RUN_KEYS:
             self.run_held = event.type == SDL_KEYDOWN
             if self.dir_x != 0 or self.dir_y != 0:
-                self.state_machine.handle_event(('START_RUN' if self.run_held else 'STOP_RUN', None))
+                if not self.run_held:
+                    self.state_machine.handle_event(('STOP_RUN', None))
+                elif self.can_run():
+                    self.state_machine.handle_event(('START_RUN', None))
             return
 
         e = ('INPUT', event)
@@ -461,8 +509,8 @@ class Player:
             self.last_vertical_only = self.dir_x == 0
 
         if now_moving and not was_moving:
-            # Shift를 누른 채 이동을 시작하면 바로 달리기
-            self.state_machine.handle_event(('START_RUN' if self.run_held else 'START_MOVE', None))
+            # Shift를 누른 채 이동을 시작하면 바로 달리기 (스태미너가 있을 때만)
+            self.state_machine.handle_event(('START_RUN' if self.run_held and self.can_run() else 'START_MOVE', None))
         elif was_moving and not now_moving:
             self.state_machine.handle_event(('STOP_MOVE', None))
 
@@ -656,6 +704,7 @@ class Player:
         if self.dash_cooldown > 0:
             self.dash_cooldown -= dt
         self.state_machine.update()
+        self.update_stamina(dt)
 
         self.shoot_cooldown = max(0.0, self.shoot_cooldown - dt)
         self.since_shot += dt

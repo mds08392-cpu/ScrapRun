@@ -219,7 +219,7 @@ class Dash:
         if p.frame >= FRAME_COUNT:
             if not (p.dir_x or p.dir_y):
                 nxt = 'IDLE'
-            elif p.run_held:
+            elif p.run_held and p.can_run():
                 nxt = 'RUN'
             else:
                 nxt = 'WALK'

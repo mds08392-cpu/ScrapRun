@@ -1,9 +1,11 @@
 from pico2d import load_font
-from sdl2 import SDL_KEYDOWN, SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP
+from sdl2 import (SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP,
+                  SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT)
 
 from objects.gun import SLOTS, SLOT_NAMES
 from objects.gun_parts import RARITY_COMMON, RARITY_COLOR
-from objects.inventory import AMMO_ID, ITEMS, KIND_AMMO, KIND_CONSUMABLE, KIND_MATERIAL, KIND_PART
+from objects.inventory import (AMMO_ID, ITEMS, KIND_AMMO, KIND_CONSUMABLE, KIND_MATERIAL, KIND_NAMES,
+                               KIND_PART, ItemStack)
 from objects.title_screen import _fill, _frame, text_width
 
 # I키로 여는 인벤토리 창 (화면 가운데)
@@ -37,6 +39,11 @@ TEXT_LABEL = (170, 160, 145)
 TEXT_MAIN = (235, 235, 235)
 TEXT_DIM = (110, 104, 96)
 TEXT_HP = (110, 220, 110)
+
+TOOLTIP_W = 260
+TOOLTIP_PAD = 10
+TOOLTIP_LINE_H = 18
+TOOLTIP_COLOR = (12, 10, 9)
 
 
 def _load_font(size):
@@ -217,7 +224,13 @@ def draw_icon(name, cx, cy, scale=ICON_SCALE):
 
 
 class InventoryUI:
-    """플레이어 인벤토리 창. is_open일 때만 그리고, 열려 있는 동안 Game이 이벤트를 이쪽으로 보낸다."""
+    """플레이어 인벤토리 창. is_open일 때만 그리고, 열려 있는 동안 Game이 이벤트를 이쪽으로 보낸다.
+
+    조작: 좌클릭 드래그 = 칸 이동 / 같은 아이템 합치기 / 다른 아이템과 맞바꾸기 / 파츠를 장착 칸에 놓아 장착,
+          장착 칸에서 가방으로 끌어 해제
+          우클릭 = 파츠 장착·해제, 소모품 사용
+          [정렬] 버튼 = 종류/희귀도 순 정렬 + 같은 아이템 합치기
+    """
 
     def __init__(self, player, view_w, view_h):
         self.player = player
@@ -227,6 +240,8 @@ class InventoryUI:
         self.font = _load_font(14)
         self.font_small = _load_font(12)
         self.mouse = (-1, -1)          # 화면 좌표 마우스 위치
+        self.drag = None               # 끌고 있는 칸: ('grid', 칸 번호) / ('equip', 슬롯) / None
+        self.message, self.message_timer = '', 0.0   # 아래 줄 알림 (가방 가득 참 등)
 
         inv = player.inventory
         grid_w = inv.cols * SLOT + (inv.cols - 1) * SLOT_GAP
@@ -242,19 +257,32 @@ class InventoryUI:
         self.equip_l = self.l + PAD
         self.grid_l = self.l + PAD + EQUIP_COL_W + COL_GAP
         self.grid_w = grid_w
+        # [정렬] 버튼: 가방 머리줄 오른쪽 (칸 수 표시 왼쪽)
+        sort_r = self.grid_l + grid_w - 44
+        self.sort_rect = (sort_r - 44, self.body_t + 2, sort_r, self.body_t + 20)
 
     # ---------------- 열기 / 닫기 ----------------
     def open(self):
         self.is_open = True
+        self.drag = None
 
     def close(self):
         self.is_open = False
+        self.drag = None
 
     def toggle(self):
         if self.is_open:
             self.close()
         else:
             self.open()
+
+    def notify(self, text, duration=2.0):
+        """창 아래 줄에 잠깐 알림을 띄운다."""
+        self.message, self.message_timer = text, duration
+
+    def update(self, dt):
+        if self.message_timer > 0:
+            self.message_timer -= dt
 
     # ---------------- 칸 위치 ----------------
     def grid_rect(self, index):
@@ -286,11 +314,116 @@ class InventoryUI:
                 return 'equip', slot
         return None
 
+    def item_at(self, where):
+        """칸 위치의 아이템 정의 (없으면 None)."""
+        if where is None:
+            return None
+        kind, key = where
+        if kind == 'grid':
+            stack = self.player.inventory.slots[key]
+            return stack.item if stack else None
+        part = self.player.gun.parts[key]
+        return ITEMS[part.id] if part else None
+
+    # ---------------- 동작 ----------------
+    def equip_from_grid(self, index):
+        """가방 index 칸의 파츠를 장착한다. 원래 달려 있던 파츠는 그 칸으로 들어간다 (맞바꾸기).
+        (탄창을 바꿔 넘친 탄이 가방으로 돌아올 때 그 칸을 차지하지 않도록, 칸을 먼저 채운 뒤 장착한다)"""
+        inv = self.player.inventory
+        stack = inv.slots[index]
+        if stack is None or stack.item.kind != KIND_PART:
+            return False
+        part = stack.item.part
+        old = self.player.gun.parts[part.slot]
+        inv.slots[index] = ItemStack(old.id) if old else None
+        self.player.equip_part(part)
+        return True
+
+    def unequip_to_grid(self, slot, index=None):
+        """slot 파츠를 떼어 가방 index 칸(None이면 첫 빈 칸)에 넣는다.
+        index 칸에 같은 슬롯 파츠가 있으면 그 파츠와 맞바꿔 장착한다."""
+        inv = self.player.inventory
+        part = self.player.gun.parts[slot]
+        if part is None:
+            return False
+        if index is not None and inv.slots[index] is not None:
+            other = inv.slots[index].item
+            if other.kind == KIND_PART and other.part.slot == slot:
+                return self.equip_from_grid(index)
+            index = None                        # 다른 아이템이 있으면 빈 칸으로
+        if index is None:
+            index = inv.first_empty()
+        if index is None:
+            self.notify('가방이 가득 찼습니다')
+            return False
+        inv.slots[index] = ItemStack(part.id)
+        self.player.unequip_part(slot)
+        return True
+
+    def use_item(self, index):
+        """가방 index 칸의 소모품을 하나 쓴다."""
+        inv = self.player.inventory
+        stack = inv.slots[index]
+        if stack is None or stack.item.kind != KIND_CONSUMABLE:
+            return False
+        healed = self.player.heal(stack.item.heal)
+        if healed <= 0:
+            self.notify('체력이 가득 차 있습니다')
+            return False
+        inv.remove_at(index, 1)
+        self.notify(f'{stack.item.name} 사용: 체력 +{healed}')
+        return True
+
+    def right_click(self, where):
+        """우클릭: 파츠면 장착/해제, 소모품이면 사용."""
+        if where is None:
+            return
+        kind, key = where
+        if kind == 'equip':
+            self.unequip_to_grid(key)
+            return
+        item = self.item_at(where)
+        if item is None:
+            return
+        if item.kind == KIND_PART:
+            self.equip_from_grid(key)
+        elif item.kind == KIND_CONSUMABLE:
+            self.use_item(key)
+
+    def drop(self, src, dst):
+        """드래그를 dst 칸에서 놓았다. 칸 밖이면 취소."""
+        if dst is None or src == dst:
+            return
+        if src[0] == 'grid' and dst[0] == 'grid':
+            self.player.inventory.move(src[1], dst[1])
+        elif src[0] == 'grid' and dst[0] == 'equip':
+            item = self.item_at(src)
+            if item.kind == KIND_PART and item.part.slot == dst[1]:
+                self.equip_from_grid(src[1])
+            else:
+                self.notify(f'{SLOT_NAMES[dst[1]]} 칸에는 {SLOT_NAMES[dst[1]]} 파츠만 달 수 있습니다')
+        elif src[0] == 'equip' and dst[0] == 'grid':
+            self.unequip_to_grid(src[1], dst[1])
+
     # ---------------- 이벤트 ----------------
     def handle_event(self, event):
         """창이 열려 있을 때 Game이 넘겨주는 이벤트를 처리한다."""
-        if event.type in (SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP):
-            self.mouse = (event.x, self.view_h - 1 - event.y)
+        if event.type not in (SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP):
+            return
+        self.mouse = (event.x, self.view_h - 1 - event.y)
+        where = self.hit_test(*self.mouse)
+        if event.type == SDL_MOUSEBUTTONDOWN and event.button == SDL_BUTTON_LEFT:
+            if self._inside(self.sort_rect, *self.mouse):
+                self.player.inventory.sort()
+            elif self.item_at(where) is not None:
+                self.drag = where
+        elif event.type == SDL_MOUSEBUTTONUP and event.button == SDL_BUTTON_LEFT:
+            if self.drag is not None:
+                src, self.drag = self.drag, None
+                self.drop(src, where)
+        elif event.type == SDL_MOUSEBUTTONDOWN and event.button == SDL_BUTTON_RIGHT:
+            if self.drag is None:
+                self.right_click(where)
 
     # ---------------- 그리기 ----------------
     def _text(self, font, x, y, text, color):
@@ -301,14 +434,15 @@ class InventoryUI:
         if font is not None:
             font.draw(r - text_width(font, text), y, text, color)
 
-    def draw_slot_box(self, rect, item, hover):
-        """칸 배경/테두리. 아이템이 희귀하면 테두리를 희귀도 색으로."""
+    def draw_slot_box(self, rect, item, hover, highlight=False):
+        """칸 배경/테두리. 아이템이 희귀하면 테두리를 희귀도 색으로, 마우스가 올라가거나
+        끌고 있는 파츠를 놓을 수 있는 칸이면 강조색으로."""
         l, b, r, t = rect
         _fill(l, b, r, t, SLOT_HOVER_COLOR if hover else SLOT_COLOR)
         border = SLOT_BORDER
         if item is not None and item.rarity != RARITY_COMMON:
             border = RARITY_COLOR[item.rarity]
-        if hover:
+        if hover or highlight:
             border = SLOT_BORDER_HOVER
         _frame(l, b, r, t, border, 2)
 
@@ -319,11 +453,73 @@ class InventoryUI:
         if stack.count > 1:
             self._text_right(self.font_small, cx + SLOT // 2 - 4, cy - SLOT // 2 + 9, str(stack.count), TEXT_MAIN)
 
+    def wrap(self, font, text, max_w):
+        """text를 max_w px 폭에 맞게 줄바꿈한다 (공백 단위, 긴 단어는 글자 단위)."""
+        if font is None:
+            return [text]
+        lines, cur = [], ''
+        for word in text.split(' '):
+            cand = f'{cur} {word}' if cur else word
+            if text_width(font, cand) <= max_w:
+                cur = cand
+                continue
+            if cur:
+                lines.append(cur)
+            cur = word
+            while text_width(font, cur) > max_w:      # 한 단어가 너무 길면 자른다
+                n = len(cur)
+                while n > 1 and text_width(font, cur[:n]) > max_w:
+                    n -= 1
+                lines.append(cur[:n])
+                cur = cur[n:]
+        if cur:
+            lines.append(cur)
+        return lines
+
+    def tooltip_lines(self, where):
+        """툴팁 줄 목록 [(글자, 색, 폰트)]."""
+        item = self.item_at(where)
+        lines = [(item.name, RARITY_COLOR[item.rarity] if item.rarity != RARITY_COMMON else TEXT_MAIN, self.font)]
+        sub = KIND_NAMES[item.kind]
+        if item.kind == KIND_PART:
+            sub = f'{sub} - {SLOT_NAMES[item.part.slot]}'
+        if where[0] == 'grid':
+            stack = self.player.inventory.slots[where[1]]
+            if stack.count > 1:
+                sub += f'   x{stack.count}'
+        lines.append((sub, TEXT_LABEL, self.font_small))
+        for line in self.wrap(self.font_small, item.desc, TOOLTIP_W - 2 * TOOLTIP_PAD):
+            lines.append((line, TEXT_MAIN, self.font_small))
+        if where[0] == 'equip':
+            lines.append(('우클릭: 해제', TEXT_DIM, self.font_small))
+        elif item.kind == KIND_PART:
+            lines.append(('우클릭: 장착', TEXT_DIM, self.font_small))
+        elif item.kind == KIND_CONSUMABLE:
+            lines.append(('우클릭: 사용', TEXT_DIM, self.font_small))
+        return lines
+
+    def draw_tooltip(self, where):
+        lines = self.tooltip_lines(where)
+        h = TOOLTIP_PAD * 2 + len(lines) * TOOLTIP_LINE_H
+        mx, my = self.mouse
+        l, t = mx + 18, my - 12
+        if l + TOOLTIP_W > self.view_w:
+            l = mx - 18 - TOOLTIP_W
+        t = max(t, h)
+        _fill(l, t - h, l + TOOLTIP_W, t, TOOLTIP_COLOR)
+        _frame(l, t - h, l + TOOLTIP_W, t, BORDER_COLOR, 1)
+        y = t - TOOLTIP_PAD - TOOLTIP_LINE_H // 2
+        for text, color, font in lines:
+            self._text(font, l + TOOLTIP_PAD, y, text, color)
+            y -= TOOLTIP_LINE_H
+
     def draw(self):
         if not self.is_open:
             return
         p, inv = self.player, self.player.inventory
         hover = self.hit_test(*self.mouse)
+        drag_item = self.item_at(self.drag)
+        drag_slot = drag_item.part.slot if drag_item is not None and drag_item.kind == KIND_PART else None
 
         _fill(0, 0, self.view_w, self.view_h, DIM_COLOR)
         _fill(self.l, self.b, self.r, self.t, PANEL_COLOR)
@@ -341,28 +537,52 @@ class InventoryUI:
         used = sum(1 for s in inv.slots if s is not None)
         self._text_right(self.font_small, self.grid_l + self.grid_w, head_y, f'{used}/{len(inv)}', TEXT_DIM)
 
+        # [정렬] 버튼
+        sort_hover = self._inside(self.sort_rect, *self.mouse)
+        l, b, r, t = self.sort_rect
+        _fill(l, b, r, t, SLOT_HOVER_COLOR if sort_hover else SLOT_COLOR)
+        _frame(l, b, r, t, SLOT_BORDER_HOVER if sort_hover else SLOT_BORDER, 1)
+        if self.font_small:
+            self._text(self.font_small, (l + r) / 2 - text_width(self.font_small, '정렬') / 2, (b + t) / 2,
+                       '정렬', TEXT_MAIN)
+
         # 장착 칸
         for slot in SLOTS:
             rect = self.equip_rect(slot)
             part = p.gun.parts[slot]
             item = ITEMS[part.id] if part is not None else None
-            self.draw_slot_box(rect, item, hover == ('equip', slot))
+            self.draw_slot_box(rect, item, hover == ('equip', slot), highlight=(drag_slot == slot))
             l, b, r, t = rect
             cx, cy = (l + r) // 2, (b + t) // 2
+            self._text(self.font, r + 10, cy + 9, SLOT_NAMES[slot], TEXT_LABEL)
             if item is not None:
-                draw_icon(icon_name(item), cx, cy)
-                self._text(self.font, r + 10, cy + 9, SLOT_NAMES[slot], TEXT_LABEL)
+                if self.drag != ('equip', slot):
+                    draw_icon(icon_name(item), cx, cy)
                 self._text(self.font, r + 10, cy - 10, part.name, RARITY_COLOR[part.rarity])
             else:
-                self._text(self.font, r + 10, cy + 9, SLOT_NAMES[slot], TEXT_LABEL)
                 self._text(self.font, r + 10, cy - 10, '비어 있음', TEXT_DIM)
 
         # 가방 칸
         for i, stack in enumerate(inv.slots):
             rect = self.grid_rect(i)
             self.draw_slot_box(rect, stack.item if stack else None, hover == ('grid', i))
-            if stack is not None:
+            if stack is not None and self.drag != ('grid', i):
                 l, b, r, t = rect
                 self.draw_stack(stack, (l + r) // 2, (b + t) // 2)
 
-        self._text(self.font_small, self.l + PAD, self.b + FOOT_H // 2 + 2, 'I / ESC: 닫기', TEXT_DIM)
+        # 아래 줄: 조작 안내 또는 알림
+        foot_y = self.b + FOOT_H // 2 + 2
+        if self.message_timer > 0:
+            self._text(self.font_small, self.l + PAD, foot_y, self.message, TEXT_TITLE)
+        else:
+            self._text(self.font_small, self.l + PAD, foot_y,
+                       '드래그: 이동/장착    우클릭: 장착·해제·사용    I / ESC: 닫기', TEXT_DIM)
+
+        # 끌고 있는 아이템은 마우스 위치에, 아니면 마우스 아래 아이템 툴팁
+        if self.drag is not None:
+            if self.drag[0] == 'grid':
+                self.draw_stack(inv.slots[self.drag[1]], *self.mouse)
+            else:
+                draw_icon(icon_name(drag_item), *self.mouse)
+        elif self.item_at(hover) is not None:
+            self.draw_tooltip(hover)

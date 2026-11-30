@@ -111,6 +111,7 @@ class Game:
         self.tile_map.update_occlusion(self.player.x, self.player.sort_y)  # 건물 안이면 플레이어를 건물 위에 그림
         camera.follow(*self.player.camera_target())   # 배율 조준 중이면 마우스 쪽으로 더 본다
         self.crosshair.update(dt)
+        self.inventory_ui.update(dt)
 
     def draw(self):
         # 맵 바깥은 pico2d 기본 배경(회색 격자) 대신 어두운 색으로 덮는다

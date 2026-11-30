@@ -26,6 +26,16 @@ MAPS = [
     ('harbor', 'resources/images/maps/harbor.json'),
 ]
 START_MAP = 1  # 게임 시작 시 맵 (MAPS 인덱스, default_map)
+
+# 지역 이동 출구: 맵 이름 -> 도로가 맵 밖으로 이어지는 끝 칸 범위 [(왼쪽 열, 위쪽 행, 오른쪽 열, 아래쪽 행)]
+# (Tiled 칸 좌표, 행은 위에서부터). 플레이어 발밑 충돌 박스가 이 칸에 들어가면 맵 선택 창이 뜬다.
+MAP_EXITS = {
+    'default': [
+        (10, 0, 13, 0),     # 위쪽 도로 끝
+        (0, 14, 0, 16),     # 왼쪽 도로 끝
+        (24, 14, 24, 16),   # 오른쪽 도로 끝
+    ],
+}
 LOOT_DIST = 40  # 플레이어 발밑에서 파밍 지점 칸까지 이 거리(px) 이내면 옆에 파밍 창이 뜬다
 DEBUG_DAMAGE = 25   # F4(테스트용)를 누르면 받는 피해 (사망/게임 오버 확인용, 적 구현 전 임시)
 
@@ -75,6 +85,7 @@ class Game:
 
         self.map_index = map_index
         self.tile_map = load_map(self.world, self.player, MAPS[map_index][1])
+        self.exit_rects = self.build_exit_rects()
 
         self.crosshair = Crosshair(self.player)   # UI라서 World(y축 정렬)에 넣지 않고 맨 마지막에 직접 그린다
         self.ammo_hud = AmmoHud(self.player)      # 왼쪽 아래 탄약 표시 (UI)
@@ -110,6 +121,7 @@ class Game:
         elif event.type == SDL_KEYDOWN and event.key == SDLK_F2:
             self.map_index = (self.map_index + 1) % len(MAPS)
             self.tile_map = load_map(self.world, self.player, MAPS[self.map_index][1], self.tile_map)
+            self.exit_rects = self.build_exit_rects()
         elif event.type == SDL_KEYDOWN and event.key == SDLK_i:
             self.toggle_inventory()
         elif event.type == SDL_KEYDOWN and event.key == SDLK_e:
@@ -118,6 +130,25 @@ class Game:
             self.inventory_ui.handle_event(event)   # 창이 열린 동안에는 플레이어가 입력을 받지 않는다
         else:
             self.world.handle_event(event)
+
+    def build_exit_rects(self):
+        """지금 맵의 출구 칸 범위를 월드 좌표 사각형 (l, b, r, t) 목록으로 바꾼다."""
+        rects = []
+        for c0, r0, c1, r1 in MAP_EXITS.get(MAPS[self.map_index][0], []):
+            l, b, _, _ = self.tile_map.cell_rect(c0, r1)
+            _, _, r, t = self.tile_map.cell_rect(c1, r0)
+            rects.append((l, b, r, t))
+        return rects
+
+    def at_exit(self):
+        """플레이어 발밑 충돌 박스가 출구 칸에 걸쳐 있으면 True."""
+        hl, hb, hr, ht = self.player.get_hitbox()
+        return any(hl < r and l < hr and hb < t and b < ht for l, b, r, t in self.exit_rects)
+
+    def draw_exit_debug(self):
+        """F1 디버그: 출구 칸 (초록)."""
+        for l, b, r, t in self.exit_rects:
+            draw_rectangle(l - camera.x + 2, b - camera.y + 2, r - camera.x - 3, t - camera.y - 3, 0, 255, 0)
 
     def toggle_inventory(self):
         """인벤토리 창을 열고 닫는다. 열 때는 플레이어 입력을 멈추고 시스템 커서를 보여 준다."""
@@ -202,6 +233,7 @@ class Game:
         self.laser.draw()
         if self.show_collision:
             self.tile_map.draw_debug()
+            self.draw_exit_debug()
             self.player.draw_hitbox()
         self.ammo_hud.draw()
         self.status_hud.draw()

@@ -15,6 +15,7 @@ from objects.title_screen import _fill
 #   상태: Idle(잠깐 서 있기) <-> Wander(집 주변 배회)
 #         -> 플레이어가 시야에 들어오면 Combat(잠깐 반응한 뒤 점사, 멀면 다가감)
 #         -> 놓치면 Search(마지막으로 본 곳으로 가서 둘러봄) -> 다시 Idle
+#         플레이어 총알에 맞으면 하얗게 번쩍이고 바로 Combat, 체력이 0이면 Dead (쓰러진 채 남음)
 # World의 LAYER_MONSTER에 넣고 y축 정렬(sort_y = 발밑)로 그린다.
 
 SHEET_DIR = 'objects/Soldier'
@@ -36,7 +37,16 @@ ANIM = {            # 이름: (프레임 수, 초당 프레임)
     'idle': (6, 6.0),
     'walk': (6, 10.0),
     'fire': (5, 25.0),      # 한 발에 0.2초. 2번 프레임부터 총구 화염
+    'death': (8, 10.0),     # Soldier Death.png (3x3, 8프레임). 1번 프레임은 하얀 실루엣
 }
+DEATH_SHEET = 'Soldier Death.png'
+HIT_FLASH_FRAME = 1         # 사망 시트의 하얀 실루엣 프레임 -> 피격 번쩍임에 쓴다
+HIT_FLASH_TIME = 0.07       # 맞았을 때 하얗게 보이는 시간 (초)
+
+MAX_HP = 60                 # 플레이어 기본 총(데미지 20)으로 3발
+BODY_HALF_W = 14            # 총알 피격 판정: 몸통 반폭 (px)
+BODY_TOP = 28               # 총알 피격 판정: 중심(y)에서 몸통 위쪽까지 (아래쪽은 발바닥)
+HIT_REACTION = 0.3          # 배회 중 총에 맞으면 이 시간 뒤 바로 반격 (발견보다 빠름)
 FIRE_FLASH_FRAME = 2        # 이 프레임(총구 화염이 보이기 시작)에 총알이 나간다
 
 WANDER_SPEED = 55.0         # 배회 속도 (px/초, 플레이어 걷기 200)
@@ -107,6 +117,14 @@ def calm(e):
     return e[0] == 'CALM'
 
 
+def hurt(e):
+    return e[0] == 'HIT'
+
+
+def died(e):
+    return e[0] == 'DIE'
+
+
 # ---------------------------------------------------------------
 # 상태
 # ---------------------------------------------------------------
@@ -175,6 +193,8 @@ class Combat:
     def enter(s, e):
         if e[0] == 'SPOT':
             s.reaction = REACTION_TIME
+        elif e[0] == 'HIT':
+            s.reaction = HIT_REACTION
         s.lost_timer = 0.0
         s.shots_left, s.shot_timer = BURST, 0.0
         s.set_anim('idle')
@@ -265,6 +285,28 @@ class Search:
         s.draw_frame()
 
 
+class Dead:
+    """쓰러지는 애니메이션 후 마지막 프레임(쓰러진 자세)으로 남는다. 나가는 전이 없음."""
+
+    @staticmethod
+    def enter(s, e):
+        s.firing = False
+        s.reaction = 0.0
+        s.anim, s.frame = 'death', 0.0
+
+    @staticmethod
+    def exit(s, e):
+        pass
+
+    @staticmethod
+    def do(s):
+        s.animate(loop=False)
+
+    @staticmethod
+    def draw(s):
+        s.draw_frame(DEATH_SHEET)
+
+
 class Soldier:
     """적 병사. (x, y)는 그림 중심, 발밑은 y - FOOT_OFFSET. target(플레이어)을 발견하면 쏜다."""
 
@@ -287,11 +329,15 @@ class Soldier:
         self.look_turn = 0.0
         self.shots_left, self.shot_timer = BURST, 0.0
         self.firing, self.shot_spawned = False, False
+        self.hp = MAX_HP
+        self.dead = False
+        self.hit_flash = 0.0
         self.state_machine = StateMachine(self, Idle, {
-            Idle: {timeout: Wander, spotted: Combat},
-            Wander: {arrived: Idle, spotted: Combat},
-            Combat: {lost: Search, calm: Idle},
-            Search: {spotted: Combat, calm: Idle},
+            Idle: {timeout: Wander, spotted: Combat, hurt: Combat, died: Dead},
+            Wander: {arrived: Idle, spotted: Combat, hurt: Combat, died: Dead},
+            Combat: {lost: Search, calm: Idle, died: Dead},
+            Search: {spotted: Combat, calm: Idle, hurt: Combat, died: Dead},
+            Dead: {},
         })
 
     # ---------------- 위치 / 충돌 ----------------
@@ -349,6 +395,33 @@ class Soldier:
         if self.can_stand(self.x, ny):
             self.y = ny
         return False
+
+    # ---------------- 피격 / 사망 ----------------
+    def hit_test(self, x, y):
+        """총알 위치 (x, y)가 몸통에 들어오면 True (쓰러진 병사는 맞지 않는다)."""
+        if self.dead:
+            return False
+        return abs(x - self.x) <= BODY_HALF_W and self.y - FOOT_OFFSET <= y <= self.y + BODY_TOP
+
+    def take_hit(self, damage, vx=0.0, vy=0.0):
+        """플레이어 총알에 맞음: 하얗게 번쩍이고, 쏜 쪽(플레이어)을 알아채 반격한다. 체력이 0이면 사망."""
+        if self.dead:
+            return
+        self.hp -= damage
+        self.hit_flash = HIT_FLASH_TIME
+        if self.hp <= 0:
+            self.hp = 0
+            self.dead = True
+            self.state_machine.handle_event(('DIE', None))
+            return
+        if self.target is not None:
+            self.remember(self.target)
+            self.face(-vx, -vy)               # 총알이 날아온 쪽을 본다
+        self.state_machine.handle_event(('HIT', None))
+
+    @property
+    def death_finished(self):
+        return self.dead and self.frame >= ANIM['death'][0] - 1
 
     # ---------------- 시야 / 사격 ----------------
     def distance_to(self, t):
@@ -468,7 +541,11 @@ class Soldier:
     # ---------------- 갱신 / 그리기 ----------------
     def update(self, dt):
         self.dt = dt
+        self.hit_flash = max(0.0, self.hit_flash - dt)
         self.state_machine.update()
 
     def draw(self):
+        if self.hit_flash > 0 and not self.dead:
+            self.draw_frame(DEATH_SHEET, HIT_FLASH_FRAME)    # 맞은 순간 하얀 실루엣
+            return
         self.state_machine.draw()

@@ -1,12 +1,16 @@
+from sdl2 import SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_BUTTON_RIGHT
+
 from core.camera import camera
 from objects.inventory import ITEMS
-from objects.inventory_ui import (BORDER_COLOR, PANEL_COLOR, SLOT, SLOT_BORDER, SLOT_GAP, SLOT_COLOR,
-                                  TEXT_DIM, TEXT_MAIN, TEXT_TITLE, _load_font, draw_item_icon)
+from objects.inventory_ui import (BORDER_COLOR, PANEL_COLOR, SLOT, SLOT_BORDER, SLOT_BORDER_HOVER, SLOT_GAP,
+                                  SLOT_COLOR, SLOT_HOVER_COLOR, TEXT_DIM, TEXT_MAIN, TEXT_TITLE, _load_font,
+                                  draw_item_icon)
 from objects.gun_parts import RARITY_COMMON, RARITY_COLOR
 from objects.title_screen import _fill, _frame, text_width
 
 # 파밍 창: 플레이어가 파밍 지점 근처에 가면 지점 옆에 내용물 칸을 보여 준다.
 # 플레이어 반대쪽에 띄워서 캐릭터를 가리지 않는다. 인벤토리가 열려 있으면 인벤토리 창 오른쪽에 붙인다.
+# 칸을 우클릭하면 그 아이템을 인벤토리로 가져간다. 창 위에서 누른 마우스 버튼은 사격/조준으로 넘기지 않는다.
 # UI라서 World에 넣지 않고 Game.draw에서 직접 그린다. 좌표는 화면 좌표(왼쪽 아래 원점).
 
 COLS = 2                # 한 줄 칸 수
@@ -31,6 +35,7 @@ class LootPanel:
         self.beside = None          # 인벤토리 창 (l, b, r, t). 열려 있으면 그 옆에 붙인다
         self.w = PAD * 2 + COLS * SLOT + (COLS - 1) * SLOT_GAP
         self.l = self.b = self.r = self.t = 0
+        self.mouse = (-1, -1)       # 화면 좌표 마우스 위치
 
     def set_spot(self, spot, player_x=0, beside=None):
         self.spot, self.player_x, self.beside = spot, player_x, beside
@@ -75,6 +80,34 @@ class LootPanel:
         t = self.t - HEAD_H - r * (SLOT + SLOT_GAP)
         return l, t - SLOT, l + SLOT, t
 
+    @staticmethod
+    def _inside(rect, x, y):
+        l, b, r, t = rect
+        return l <= x < r and b <= y < t
+
+    def contains(self, x, y):
+        return self.is_shown and self._inside((self.l, self.b, self.r, self.t), x, y)
+
+    def hit_test(self, x, y):
+        """마우스 위치의 칸 번호 (없으면 None)."""
+        for i in range(len(self.items)):
+            if self._inside(self.slot_rect(i), x, y):
+                return i
+        return None
+
+    # ---------------- 이벤트 ----------------
+    def handle_event(self, event):
+        """마우스 이벤트를 받는다. 반환: (창이 이 이벤트를 가져갔는지, 우클릭으로 가져갈 칸 번호 또는 None).
+        창 위에서 누른 버튼만 가져가고, 이동/떼기는 Game이 플레이어(조준선)에게도 넘기게 False를 돌려준다."""
+        if event.type not in (SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP):
+            return False, None
+        self.mouse = (event.x, self.view_h - 1 - event.y)
+        if event.type != SDL_MOUSEBUTTONDOWN or not self.contains(*self.mouse):
+            return False, None
+        if event.button == SDL_BUTTON_RIGHT:
+            return True, self.hit_test(*self.mouse)
+        return True, None
+
     # ---------------- 그리기 ----------------
     def _text(self, font, x, y, text, color):
         if font is not None:
@@ -84,8 +117,10 @@ class LootPanel:
         item_id, count = self.items[index]
         item = ITEMS[item_id]
         l, b, r, t = self.slot_rect(index)
-        _fill(l, b, r, t, SLOT_COLOR)
+        _fill(l, b, r, t, SLOT_HOVER_COLOR if hover else SLOT_COLOR)
         border = RARITY_COLOR[item.rarity] if item.rarity != RARITY_COMMON else SLOT_BORDER
+        if hover:
+            border = SLOT_BORDER_HOVER
         _frame(l, b, r, t, border, 2)
         cx, cy = (l + r) // 2, (b + t) // 2
         draw_item_icon(item, cx, cy)
@@ -100,8 +135,11 @@ class LootPanel:
         _frame(self.l, self.b, self.r, self.t, BORDER_COLOR, 2)
         self._text(self.font, self.l + PAD, self.t - HEAD_H // 2, '파밍', TEXT_TITLE)
         items = self.items
+        hover = self.hit_test(*self.mouse)
+        self._text(self.font_small, self.l + PAD, self.b + FOOT_H // 2 + 2,
+                   '우클릭: 가져가기' if items else '', TEXT_DIM)
         if not items:
             l, b, r, t = self.slot_rect(0)
             self._text(self.font_small, self.l + PAD + 4, (b + t) / 2, '비어 있음', TEXT_DIM)
         for i in range(len(items)):
-            self.draw_slot(i, False)
+            self.draw_slot(i, i == hover)

@@ -8,7 +8,7 @@ from objects.game_over import GameOverScreen
 from objects.hud import AmmoHud, GunPartsHud, StatusHud
 from objects.inventory_ui import InventoryUI
 from objects.laser import LaserSight
-from objects.loot import describe, loot_spot, open_spot
+from objects.loot import describe, loot_spot, open_spot, take_from_spot
 from objects.loot_panel import LootPanel
 from objects.player import Player
 from objects.tile_map import TileMap
@@ -95,6 +95,12 @@ class Game:
         if self.player.dead:
             # 사망 후에는 게임 입력(이동/인벤토리/파밍/맵 전환)을 받지 않고 게임 오버 화면만 입력을 받는다
             return self.game_over.handle_event(event)
+        taken, index = self.loot_panel.handle_event(event)
+        if taken:
+            # 파밍 창 위에서 누른 마우스 버튼은 사격/조준/인벤토리 대신 파밍 창이 받는다 (우클릭 = 가져가기)
+            if index is not None:
+                self.take_loot(index)
+            return None
         if event.type == SDL_KEYDOWN and event.key == SDLK_F1:
             self.show_collision = not self.show_collision
         elif event.type == SDL_KEYDOWN and event.key == SDLK_F3:
@@ -140,6 +146,18 @@ class Game:
             self.farming_hud.show('가방이 가득 차서 일부를 챙기지 못했습니다', warn=True)
         elif not gained:
             self.farming_hud.show('아무것도 없습니다')
+
+    def take_loot(self, index):
+        """파밍 창에서 우클릭한 칸의 아이템을 인벤토리로 가져오고 알림을 띄운다."""
+        spot = self.loot_panel.spot
+        if spot is None or not 0 <= index < len(spot.items):
+            return
+        item_id = spot.items[index][0]
+        gained, left_over = take_from_spot(spot, index, self.player.inventory)
+        if gained:
+            self.farming_hud.show('획득: ' + describe([(item_id, gained)]))
+        if left_over:
+            self.farming_hud.show('가방이 가득 차서 일부를 챙기지 못했습니다', warn=True)
 
     def close_inventory(self):
         self.inventory_ui.close()

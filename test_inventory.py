@@ -1,0 +1,83 @@
+# 인벤토리 데이터 테스트 (pico2d/창 없이 실행)
+# 실행: ScrapRun 폴더에서 python test_inventory.py   (pytest가 있으면 pytest test_inventory.py 도 가능)
+from objects.gun_parts import PARTS
+from objects.inventory import AMMO_ID, ITEMS, KIND_PART, Inventory, ItemStack
+
+
+def test_parts_are_items():
+    for part_id, part in PARTS.items():
+        item = ITEMS[part_id]
+        assert item.kind == KIND_PART and item.part is part and item.max_stack == 1
+
+
+def test_add_stacks_then_new_slot():
+    inv = Inventory(3, 1)
+    assert inv.add(AMMO_ID, 100) == 0
+    assert inv.add(AMMO_ID, 50) == 0               # 120 꽉 채우고 남은 30은 다음 칸
+    assert [s.count if s else None for s in inv.slots] == [120, 30, None]
+    assert inv.count(AMMO_ID) == 150
+
+
+def test_add_returns_leftover_when_full():
+    inv = Inventory(2, 1)
+    assert inv.add('bandage', 12) == 2              # 5 + 5 들어가고 2개 남음
+    assert inv.is_full()
+    assert not inv.can_add('scrap')
+    assert inv.can_add('bandage', 0)
+
+
+def test_parts_do_not_stack():
+    inv = Inventory(3, 1)
+    inv.add('grip_vertical', 2)
+    assert inv.slots[0].count == 1 and inv.slots[1].count == 1
+
+
+def test_remove_from_back():
+    inv = Inventory(3, 1)
+    inv.add(AMMO_ID, 150)
+    assert inv.remove(AMMO_ID, 40) == 40
+    assert inv.slots[0].count == 110 and inv.slots[1] is None
+    assert inv.remove(AMMO_ID, 999) == 110
+    assert inv.count(AMMO_ID) == 0 and inv.slots[0] is None
+
+
+def test_move_empty_merge_swap():
+    inv = Inventory(4, 1)
+    inv.slots[0] = ItemStack('bandage', 4)
+    inv.slots[1] = ItemStack('bandage', 3)
+    inv.slots[2] = ItemStack('scrap', 7)
+    inv.move(0, 3)                                  # 빈 칸으로 이동
+    assert inv.slots[0] is None and inv.slots[3].count == 4
+    inv.move(1, 3)                                  # 합치기: 5가 최대라 1개만 넘어감
+    assert inv.slots[3].count == 5 and inv.slots[1].count == 2
+    inv.move(2, 3)                                  # 다른 아이템이면 맞바꿈
+    assert inv.slots[3].item_id == 'scrap' and inv.slots[2].item_id == 'bandage'
+
+
+def test_take_put_remove_at():
+    inv = Inventory(2, 1)
+    inv.add('scrap', 10)
+    assert inv.remove_at(0, 4) == 4 and inv.slots[0].count == 6
+    s = inv.take(0)
+    assert s.count == 6 and inv.slots[0] is None
+    assert inv.put(1, s) and not inv.put(1, ItemStack('scrap'))
+
+
+def test_sort_merges():
+    inv = Inventory(6, 1)
+    inv.slots[5] = ItemStack(AMMO_ID, 10)
+    inv.slots[0] = ItemStack('scrap', 3)
+    inv.slots[2] = ItemStack(AMMO_ID, 20)
+    inv.slots[3] = ItemStack('mag_drum')
+    inv.sort()
+    assert inv.slots[0].item_id == AMMO_ID and inv.slots[0].count == 30
+    assert inv.slots[1].item_id == 'mag_drum'
+    assert inv.slots[2].item_id == 'scrap'
+    assert inv.slots[3] is None
+
+
+if __name__ == '__main__':
+    tests = [v for k, v in dict(globals()).items() if k.startswith('test_') and callable(v)]
+    for t in tests:
+        t()
+    print(f'{len(tests)} tests OK')

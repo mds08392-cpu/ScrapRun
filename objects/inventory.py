@@ -1,0 +1,230 @@
+# 인벤토리 (순수 데이터, pico2d 없음 -> test_inventory.py로 창 없이 테스트)
+#
+# 아이템 정의(ItemDef)는 ITEMS에 id로 등록한다. 총기 파츠는 objects/gun_parts.py의 PARTS에서 자동으로 아이템이 된다.
+# 인벤토리는 칸(slot) 목록이고, 칸마다 None 또는 ItemStack(아이템 id + 개수)을 가진다.
+# 같은 아이템은 max_stack까지 한 칸에 쌓인다 (파츠는 1개씩).
+
+from objects.gun_parts import PARTS, RARITY_COMMON, RARITY_RARE, RARITY_EPIC
+
+# 아이템 종류
+KIND_AMMO, KIND_PART, KIND_MATERIAL, KIND_CONSUMABLE = 'ammo', 'part', 'material', 'consumable'
+KIND_NAMES = {KIND_AMMO: '탄약', KIND_PART: '총기 파츠', KIND_MATERIAL: '재료', KIND_CONSUMABLE: '소모품'}
+
+# 기본 인벤토리 크기 (가로 x 세로 칸)
+INV_COLS, INV_ROWS = 6, 4
+
+# 자주 쓰는 아이템 id
+AMMO_ID = 'ammo_rifle'
+
+
+class ItemDef:
+    """아이템 한 종류의 정보. part는 총기 파츠 아이템일 때 GunPart, heal은 소모품 회복량."""
+
+    def __init__(self, item_id, name, kind, max_stack=1, rarity=RARITY_COMMON, desc='', part=None, heal=0):
+        assert max_stack >= 1, item_id
+        self.id = item_id
+        self.name = name
+        self.kind = kind
+        self.max_stack = max_stack
+        self.rarity = rarity
+        self.desc = desc
+        self.part = part
+        self.heal = heal
+
+    def __repr__(self):
+        return f'ItemDef({self.id})'
+
+
+# id -> ItemDef
+ITEMS = {}
+
+
+def register(*items):
+    """아이템을 ITEMS에 등록한다 (id 중복 불가)."""
+    for item in items:
+        assert item.id not in ITEMS, item.id
+        ITEMS[item.id] = item
+
+
+def get_item(item_id):
+    """id로 아이템 정의를 찾는다."""
+    return ITEMS[item_id]
+
+
+register(
+    ItemDef(AMMO_ID, '소총 탄약', KIND_AMMO, max_stack=120,
+            desc='소총 탄약. 재장전할 때 인벤토리에서 꺼내 쓴다'),
+    ItemDef('scrap', '고철', KIND_MATERIAL, max_stack=50,
+            desc='쓸모 있어 보이는 고철 덩어리'),
+    ItemDef('bandage', '붕대', KIND_CONSUMABLE, max_stack=5, heal=20,
+            desc='체력 20 회복 (우클릭 사용)'),
+    ItemDef('medkit', '구급상자', KIND_CONSUMABLE, max_stack=2, rarity=RARITY_RARE, heal=60,
+            desc='체력 60 회복 (우클릭 사용)'),
+)
+
+# 총기 파츠 -> 아이템 (id는 파츠 id와 같다)
+for _part in PARTS.values():
+    register(ItemDef(_part.id, _part.name, KIND_PART, max_stack=1, rarity=_part.rarity,
+                     desc=_part.desc, part=_part))
+
+
+def part_item_id(part):
+    """GunPart에 해당하는 아이템 id."""
+    return part.id
+
+
+class ItemStack:
+    """한 칸에 들어 있는 아이템 묶음."""
+
+    def __init__(self, item_id, count=1):
+        assert item_id in ITEMS, item_id
+        self.item_id = item_id
+        self.count = count
+
+    @property
+    def item(self):
+        return ITEMS[self.item_id]
+
+    def space(self):
+        """이 칸에 더 쌓을 수 있는 개수."""
+        return self.item.max_stack - self.count
+
+    def __repr__(self):
+        return f'ItemStack({self.item_id} x{self.count})'
+
+
+class Inventory:
+    """cols x rows 칸짜리 인벤토리. 칸 번호는 왼쪽 위부터 오른쪽으로 0, 1, 2 ..."""
+
+    def __init__(self, cols=INV_COLS, rows=INV_ROWS):
+        self.cols, self.rows = cols, rows
+        self.slots = [None] * (cols * rows)
+
+    def __len__(self):
+        return len(self.slots)
+
+    # ---------------- 조회 ----------------
+    def count(self, item_id):
+        """item_id 아이템의 전체 개수."""
+        return sum(s.count for s in self.slots if s is not None and s.item_id == item_id)
+
+    def first_empty(self):
+        """첫 빈 칸 번호. 없으면 None."""
+        for i, s in enumerate(self.slots):
+            if s is None:
+                return i
+        return None
+
+    def is_full(self):
+        return self.first_empty() is None
+
+    def can_add(self, item_id, count=1):
+        """count개를 전부 넣을 수 있으면 True."""
+        item = ITEMS[item_id]
+        room = 0
+        for s in self.slots:
+            if s is None:
+                room += item.max_stack
+            elif s.item_id == item_id:
+                room += s.space()
+            if room >= count:
+                return True
+        return room >= count
+
+    # ---------------- 넣기 / 빼기 ----------------
+    def add(self, item_id, count=1):
+        """아이템을 넣는다. 같은 아이템이 있는 칸부터 채우고 남으면 빈 칸에 넣는다.
+        넣지 못하고 남은 개수를 반환한다 (0이면 전부 들어감)."""
+        item = ITEMS[item_id]
+        left = count
+        for s in self.slots:
+            if left <= 0:
+                break
+            if s is not None and s.item_id == item_id and s.space() > 0:
+                n = min(left, s.space())
+                s.count += n
+                left -= n
+        for i, s in enumerate(self.slots):
+            if left <= 0:
+                break
+            if s is None:
+                n = min(left, item.max_stack)
+                self.slots[i] = ItemStack(item_id, n)
+                left -= n
+        return left
+
+    def remove(self, item_id, count=1):
+        """아이템을 count개까지 뺀다 (뒤쪽 칸부터). 실제로 뺀 개수를 반환한다."""
+        left = count
+        for i in range(len(self.slots) - 1, -1, -1):
+            s = self.slots[i]
+            if left <= 0:
+                break
+            if s is not None and s.item_id == item_id:
+                n = min(left, s.count)
+                s.count -= n
+                left -= n
+                if s.count == 0:
+                    self.slots[i] = None
+        return count - left
+
+    def remove_at(self, index, count=1):
+        """index 칸에서 count개까지 뺀다. 뺀 개수를 반환한다."""
+        s = self.slots[index]
+        if s is None:
+            return 0
+        n = min(count, s.count)
+        s.count -= n
+        if s.count == 0:
+            self.slots[index] = None
+        return n
+
+    def take(self, index):
+        """index 칸의 묶음을 통째로 꺼낸다 (칸은 비워진다)."""
+        s = self.slots[index]
+        self.slots[index] = None
+        return s
+
+    def put(self, index, stack):
+        """빈 칸에 묶음을 넣는다. 칸이 비어 있지 않으면 False."""
+        if self.slots[index] is not None:
+            return False
+        self.slots[index] = stack
+        return True
+
+    # ---------------- 칸 이동 ----------------
+    def move(self, src, dst):
+        """src 칸의 묶음을 dst 칸으로 옮긴다.
+        dst가 비었으면 이동, 같은 아이템이면 쌓을 수 있는 만큼 합치기, 다른 아이템이면 서로 바꾼다."""
+        if src == dst:
+            return
+        a, b = self.slots[src], self.slots[dst]
+        if a is None:
+            return
+        if b is None:
+            self.slots[dst], self.slots[src] = a, None
+        elif b.item_id == a.item_id and b.space() > 0:
+            n = min(a.count, b.space())
+            b.count += n
+            a.count -= n
+            if a.count == 0:
+                self.slots[src] = None
+        else:
+            self.slots[src], self.slots[dst] = b, a
+
+    def sort(self):
+        """종류 -> 희귀도 -> 이름 순으로 정렬하고 같은 아이템은 합친다."""
+        totals = {}
+        for s in self.slots:
+            if s is not None:
+                totals[s.item_id] = totals.get(s.item_id, 0) + s.count
+        kind_order = [KIND_AMMO, KIND_CONSUMABLE, KIND_PART, KIND_MATERIAL]
+        rarity_order = [RARITY_EPIC, RARITY_RARE, RARITY_COMMON]
+
+        def key(item_id):
+            it = ITEMS[item_id]
+            return kind_order.index(it.kind), rarity_order.index(it.rarity), it.id
+
+        self.slots = [None] * len(self.slots)
+        for item_id in sorted(totals, key=key):
+            self.add(item_id, totals[item_id])

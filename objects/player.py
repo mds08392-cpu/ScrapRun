@@ -74,6 +74,10 @@ STAMINA_REGEN_DELAY = 0.8   # 달리기를 멈추고 이 시간(초)이 지나�
 STAMINA_RUN_MIN = 25.0      # 다 떨어진(탈진) 뒤 이만큼 회복해야 다시 달릴 수 있음 (0 근처에서 달리기가 끊겼다 이어졌다 하지 않게)
 
 # 허기: 시간이 지나면 줄고(달리면 더 빨리), 음식을 먹으면 찬다. 0이 되면 굶주려서 체력이 준다
+HURT_FLASH_TIME = 0.35      # 총에 맞았을 때 화면 가장자리가 붉게 번쩍이는 시간 (초)
+BODY_HALF_W = 12            # 총알 피격 판정: 몸통 반폭 (px)
+BODY_TOP = 18               # 총알 피격 판정: 중심(y)에서 몸통 위쪽까지 (아래쪽은 발바닥 HIT_FOOT_OFFSET)
+
 MAX_HUNGER = 100.0
 HUNGER_DECAY = MAX_HUNGER / 600.0   # 초당 감소 (가만히 있어도 10분이면 0)
 HUNGER_RUN_MULT = 2.0               # 달리는 동안 허기 감소 배율
@@ -218,6 +222,7 @@ class Player:
 
         # 사망
         self.dead = False
+        self.hurt_timer = 0.0       # 총에 맞은 뒤 남은 붉은 번쩍임 시간 (Game이 화면 가장자리에 그림)
         self.death_row = 'down'         # 쓰러질 때 고정된 방향 (Death.enter에서 정함)
 
         # 이동 상태 머신. 어느 상태에서든 DIE 이벤트(died)가 오면 Death로 가고, Death에서는 나가지 않는다
@@ -311,6 +316,19 @@ class Player:
         실제로 오른 값 {'체력': n, ...}을 반환한다 (비어 있으면 아무 효과가 없었으니 아이템을 쓰지 않는다)."""
         gains = {'허기': self.eat(item.food), '체력': self.heal(item.heal), '스태미너': self.restore_stamina(item.stamina)}
         return {k: v for k, v in gains.items() if v > 0}
+
+    def hit_test(self, x, y):
+        """총알 위치 (x, y)가 몸통에 들어오면 True (죽었으면 맞지 않는다).
+        총알은 지면에서 떠 있는 높이로 날아오므로 그 높이(중심 y 근처)의 몸통 사각형으로 판정한다."""
+        if self.dead:
+            return False
+        return (abs(x - self.x) <= BODY_HALF_W
+                and self.y - HIT_FOOT_OFFSET <= y <= self.y + BODY_TOP)
+
+    def take_hit(self, damage, vx=0.0, vy=0.0):
+        """적 총알에 맞음: 체력을 깎고 화면 가장자리를 붉게 번쩍인다."""
+        self.hurt_timer = HURT_FLASH_TIME
+        self.take_damage(damage)
 
     def take_damage(self, amount):
         """체력을 amount만큼 깎고, 0이 되면 사망한다. (적 공격 등은 이 함수를 부르면 된다)"""
@@ -782,6 +800,7 @@ class Player:
     def update(self, dt):
         """dt를 저장하고 상태 머신을 업데이트하며, 조준 중이면 조준 방향을 갱신한다."""
         self.dt = dt
+        self.hurt_timer = max(0.0, self.hurt_timer - dt)
         if self.dash_cooldown > 0:
             self.dash_cooldown -= dt
         self.state_machine.update()

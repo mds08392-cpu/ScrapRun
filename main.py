@@ -11,7 +11,7 @@ from objects.laser import LaserSight
 from objects.loot import describe, loot_spot, open_spot, take_from_spot
 from objects.loot_panel import LootPanel
 from objects.map_select import MapChoice, MapSelectUI
-from objects.player import Player
+from objects.player import HURT_FLASH_TIME, Player
 from objects.soldier import FOOT_OFFSET as SOLDIER_FOOT_OFFSET, Soldier
 from objects.tile_map import TileMap
 from objects.title_screen import TitleScreen, _fill
@@ -60,6 +60,8 @@ EXIT_DESTINATIONS = (
 )
 LOOT_DIST = 40  # 플레이어 발밑에서 파밍 지점 칸까지 이 거리(px) 이내면 옆에 파밍 창이 뜬다
 TRAVEL_FADE_TIME = 0.7     # 지역 이동 후 검은 화면에서 밝아지는 시간 (초)
+HURT_EDGE = 70                 # 피격 시 붉게 칠하는 화면 가장자리 두께 (px)
+HURT_ALPHA = 150               # 피격 직후 가장자리 붉은색 불투명도 (시간이 지나면 0까지)
 DEBUG_DAMAGE = 25   # F4(테스트용)를 누르면 받는 피해 (사망/게임 오버 확인용, 적 구현 전 임시)
 
 
@@ -191,6 +193,20 @@ class Game:
         self.change_map(index)
         self.fade = TRAVEL_FADE_TIME
         self.farming_hud.show(f'{choice.title}에 도착했습니다')
+
+    def draw_hurt_flash(self):
+        """총에 맞으면 화면 가장자리를 붉게 칠했다가 서서히 지운다 (안쪽으로 갈수록 옅게 3겹)."""
+        t = self.player.hurt_timer / HURT_FLASH_TIME
+        if t <= 0:
+            return
+        for i in range(3):
+            a = int(HURT_ALPHA * t * (1.0 - i * 0.3))
+            e = HURT_EDGE * (i + 1) // 3
+            color = (170, 10, 10, max(0, a // 3))
+            _fill(0, 0, WINDOW_W, e, color)
+            _fill(0, WINDOW_H - e, WINDOW_W, WINDOW_H, color)
+            _fill(0, e, e, WINDOW_H - e, color)
+            _fill(WINDOW_W - e, e, WINDOW_W, WINDOW_H - e, color)
 
     def build_exit_rects(self):
         """지금 맵의 출구 칸 범위를 월드 좌표 사각형 (l, b, r, t) 목록으로 바꾼다."""
@@ -348,6 +364,7 @@ class Game:
             self.loot_panel.draw()
             if not self.player.dead and not self.map_select.is_open:
                 self.crosshair.draw()       # 죽거나 지역 이동 창이 열리면 조준선을 숨긴다
+        self.draw_hurt_flash()
         self.map_select.draw()
         if self.fade > 0:
             _fill(0, 0, WINDOW_W, WINDOW_H, (0, 0, 0, int(255 * self.fade / TRAVEL_FADE_TIME)))

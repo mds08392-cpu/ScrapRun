@@ -18,6 +18,7 @@ FX_SIZE = FX_FRAME * FX_SCALE
 BULLET_FRAMES, BULLET_FRAME_TIME = 4, 0.06          # 반복
 MUZZLE_FRAMES, MUZZLE_FRAME_TIME = 3, 0.04          # 한 번
 IMPACT_FRAMES, IMPACT_FRAME_TIME = 4, 0.05          # 한 번
+HIT_FRAMES, HIT_FRAME_TIME = 4, 0.05                # 캐릭터 피격 (붉은 파편, blood_hit.png)
 
 _images = {}
 
@@ -30,10 +31,12 @@ def fx_image(name):
 
 
 def spawn_shot(world, tile_map, layer, x, y, tx, ty, damage=BULLET_DAMAGE, speed=BULLET_SPEED,
-               max_range=BULLET_RANGE, flash=True):
+               max_range=BULLET_RANGE, flash=True, target_layer=None, image='bullet'):
     """총구(x, y)에서 (tx, ty) 방향으로 총알과 총구 화염을 함께 생성해 world에 넣는다.
-    damage/speed/max_range는 총 능력치, flash=False면 총구 화염을 만들지 않는다 (소음기/소염기)."""
-    bullet = Bullet(world, tile_map, layer, x, y, tx, ty, damage, speed, max_range)
+    damage/speed/max_range는 총 능력치, flash=False면 총구 화염을 만들지 않는다 (소음기/소염기).
+    target_layer: 이 World 레이어의 오브젝트에 맞으면 피해를 준다 (플레이어 총알 -> 적, 적 총알 -> 플레이어).
+    image: 총알 그림 (적 총알은 붉은 'enemy_bullet')."""
+    bullet = Bullet(world, tile_map, layer, x, y, tx, ty, damage, speed, max_range, target_layer, image)
     if flash:
         world.add_object(MuzzleFlash(world, x, y, bullet.rad), layer)
     world.add_object(bullet, layer)
@@ -43,11 +46,14 @@ def spawn_shot(world, tile_map, layer, x, y, tx, ty, damage=BULLET_DAMAGE, speed
 class Bullet:
     """(x, y)에서 (tx, ty) 방향으로 직선 비행하는 총알 (예광탄 스프라이트, 진행 방향으로 회전).
     목표점은 목적지가 아니라 방향이라 지나쳐서 계속 날아간다.
-    벽 판정과 y축 정렬은 총알 바로 밑 지면 위치(y - BULLET_HEIGHT)로 하고, 벽에 닿으면 착탄 이펙트를 남긴다."""
+    벽 판정과 y축 정렬은 총알 바로 밑 지면 위치(y - BULLET_HEIGHT)로 하고, 벽에 닿으면 착탄 이펙트를 남긴다.
+    target_layer의 오브젝트(hit_test(x, y), take_hit(damage, vx, vy)를 가진 것)에 맞으면 피해를 주고
+    피격 이펙트를 남긴 뒤 사라진다."""
 
     def __init__(self, world, tile_map, layer, x, y, tx, ty, damage=BULLET_DAMAGE, speed=BULLET_SPEED,
-                 max_range=BULLET_RANGE):
+                 max_range=BULLET_RANGE, target_layer=None, image='bullet'):
         self.world, self.tile_map, self.layer = world, tile_map, layer
+        self.target_layer, self.image = target_layer, image
         self.damage, self.speed, self.max_range = damage, speed, max_range
         self.x, self.y = x, y
         d = math.hypot(tx - x, ty - y) or 1.0
@@ -68,6 +74,17 @@ class Bullet:
         gy = y - BULLET_HEIGHT
         return self.tile_map.is_blocked_rect(x - 1, gy - 1, x + 1, gy + 1)
 
+    def hit_target(self, x, y):
+        """(x, y)에 있는 target_layer 오브젝트에 맞았으면 피해를 주고 True."""
+        if self.target_layer is None:
+            return False
+        for target in self.world.layers[self.target_layer]:
+            if hasattr(target, 'hit_test') and target.hit_test(x, y):
+                target.take_hit(self.damage, self.vx, self.vy)
+                self.world.add_object(HitEffect(self.world, x, y), self.layer)
+                return True
+        return False
+
     def update(self, dt):
         self.frame = (self.frame + dt / BULLET_FRAME_TIME) % BULLET_FRAMES
         remaining = self.speed * dt
@@ -78,6 +95,9 @@ class Bullet:
                 self.world.add_object(Impact(self.world, self.x, self.y), self.layer)
                 self.world.remove_object(self)
                 return
+            if self.hit_target(nx, ny):
+                self.world.remove_object(self)
+                return
             self.x, self.y = nx, ny
             self.traveled += step
             remaining -= step
@@ -85,7 +105,7 @@ class Bullet:
             self.world.remove_object(self)
 
     def draw(self):
-        fx_image('bullet').clip_composite_draw(int(self.frame) * FX_FRAME, 0, FX_FRAME, FX_FRAME, self.rad, '',
+        fx_image(self.image).clip_composite_draw(int(self.frame) * FX_FRAME, 0, FX_FRAME, FX_FRAME, self.rad, '',
                                                self.x - camera.x, self.y - camera.y, FX_SIZE, FX_SIZE)
 
 
@@ -130,3 +150,8 @@ class MuzzleFlash(OneShotEffect):
 class Impact(OneShotEffect):
     """벽에 맞은 자리의 착탄 이펙트 (방사형이라 회전하지 않음)."""
     IMAGE, FRAMES, FRAME_TIME = 'bullet_impact', IMPACT_FRAMES, IMPACT_FRAME_TIME
+
+
+class HitEffect(OneShotEffect):
+    """총알이 캐릭터에 맞은 자리의 붉은 파편 (방사형이라 회전하지 않음)."""
+    IMAGE, FRAMES, FRAME_TIME = 'blood_hit', HIT_FRAMES, HIT_FRAME_TIME

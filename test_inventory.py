@@ -104,6 +104,25 @@ def test_loot_spot_keeps_leftover():
     assert gained == [('scrap', 3)] and not left and spot.items == []
 
 
+def test_foods_valid():
+    import os
+    from objects.inventory import FOOD_IDS, KIND_FOOD
+    assert len(FOOD_IDS) == 10
+    for food_id in FOOD_IDS:
+        item = ITEMS[food_id]
+        assert item.kind == KIND_FOOD and item.food > 0 and item.desc
+        assert os.path.exists(item.image), item.image
+
+
+def test_sort_puts_food_after_consumables():
+    inv = Inventory(4, 1)
+    inv.slots[0] = ItemStack('scrap', 1)
+    inv.slots[1] = ItemStack('apple', 2)
+    inv.slots[2] = ItemStack('bandage', 1)
+    inv.sort()
+    assert [s.item_id for s in inv.slots[:3]] == ['bandage', 'apple', 'scrap']
+
+
 if __name__ == '__main__':
     tests = [v for k, v in dict(globals()).items() if k.startswith('test_') and callable(v)]
     for t in tests:

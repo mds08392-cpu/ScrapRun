@@ -7,8 +7,12 @@
 from objects.gun_parts import PARTS, RARITY_COMMON, RARITY_RARE, RARITY_EPIC
 
 # 아이템 종류
-KIND_AMMO, KIND_PART, KIND_MATERIAL, KIND_CONSUMABLE = 'ammo', 'part', 'material', 'consumable'
-KIND_NAMES = {KIND_AMMO: '탄약', KIND_PART: '총기 파츠', KIND_MATERIAL: '재료', KIND_CONSUMABLE: '소모품'}
+KIND_AMMO, KIND_PART, KIND_MATERIAL, KIND_CONSUMABLE, KIND_FOOD = 'ammo', 'part', 'material', 'consumable', 'food'
+KIND_NAMES = {KIND_AMMO: '탄약', KIND_PART: '총기 파츠', KIND_MATERIAL: '재료', KIND_CONSUMABLE: '소모품',
+              KIND_FOOD: '음식'}
+USABLE_KINDS = (KIND_CONSUMABLE, KIND_FOOD)     # 우클릭으로 쓰는(먹는) 아이템 종류
+
+FOOD_IMAGE_DIR = 'resources/images/items/food'
 
 # 기본 인벤토리 크기 (가로 x 세로 칸)
 INV_COLS, INV_ROWS = 6, 4
@@ -18,9 +22,12 @@ AMMO_ID = 'ammo_rifle'
 
 
 class ItemDef:
-    """아이템 한 종류의 정보. part는 총기 파츠 아이템일 때 GunPart, heal은 소모품 회복량."""
+    """아이템 한 종류의 정보.
+    part: 총기 파츠 아이템일 때 GunPart / heal: 체력 회복 / food: 허기 회복 / stamina: 스태미너 회복
+    image: 인벤토리 아이콘 이미지 경로 (None이면 inventory_ui의 글자 그림 아이콘)"""
 
-    def __init__(self, item_id, name, kind, max_stack=1, rarity=RARITY_COMMON, desc='', part=None, heal=0):
+    def __init__(self, item_id, name, kind, max_stack=1, rarity=RARITY_COMMON, desc='', part=None, heal=0,
+                 food=0, stamina=0, image=None):
         assert max_stack >= 1, item_id
         self.id = item_id
         self.name = name
@@ -30,6 +37,14 @@ class ItemDef:
         self.desc = desc
         self.part = part
         self.heal = heal
+        self.food = food
+        self.stamina = stamina
+        self.image = image
+
+    def effect_text(self):
+        """먹거나 썼을 때 효과 글자 ('허기 +25, 체력 +5')."""
+        effects = [('허기', self.food), ('체력', self.heal), ('스태미너', self.stamina)]
+        return ', '.join(f'{name} +{v}' for name, v in effects if v > 0)
 
     def __repr__(self):
         return f'ItemDef({self.id})'
@@ -61,6 +76,32 @@ register(
     ItemDef('medkit', '구급상자', KIND_CONSUMABLE, max_stack=2, rarity=RARITY_RARE, heal=60,
             desc='체력 60 회복 (우클릭 사용)'),
 )
+
+
+
+def food(item_id, name, food_value, max_stack, rarity=RARITY_COMMON, heal=0, stamina=0, flavor=''):
+    """음식 아이템. 설명은 효과 + 한 줄 소개, 이미지는 FOOD_IMAGE_DIR/<id>.png"""
+    item = ItemDef(item_id, name, KIND_FOOD, max_stack=max_stack, rarity=rarity, heal=heal,
+                   food=food_value, stamina=stamina, image=f'{FOOD_IMAGE_DIR}/{item_id}.png')
+    item.desc = f'{item.effect_text()}. {flavor}' if flavor else item.effect_text()
+    return item
+
+
+# 음식 10종 (파밍에서 나옴, objects/loot.py). 허기 회복이 클수록 묶음 수가 작다
+register(
+    food('apple', '사과', 15, 5, flavor='아직 먹을 만하다'),
+    food('bread', '빵', 25, 3, flavor='조금 딱딱하다'),
+    food('hardtack', '건빵', 20, 5, flavor='오래 두어도 상하지 않는다'),
+    food('chocolate', '초코바', 12, 5, stamina=30, flavor='당이 돌아 힘이 난다'),
+    food('canned_beans', '콩 통조림', 35, 3, flavor='든든한 한 끼'),
+    food('jerky', '육포', 30, 5, flavor='짭짤하고 질기다'),
+    food('canned_tuna', '참치 통조림', 40, 3, RARITY_RARE, heal=5, flavor='기름진 참치'),
+    food('cup_ramen', '컵라면', 45, 2, RARITY_RARE, flavor='물은 어디서 구했을까'),
+    food('energy_drink', '에너지 드링크', 5, 3, RARITY_RARE, stamina=100, flavor='스태미너가 가득 찬다'),
+    food('military_ration', '전투식량', 70, 2, RARITY_EPIC, heal=15, stamina=30, flavor='군용 비상 식량'),
+)
+
+FOOD_IDS = tuple(i for i, it in ITEMS.items() if it.kind == KIND_FOOD)
 
 # 총기 파츠 -> 아이템 (id는 파츠 id와 같다)
 for _part in PARTS.values():
@@ -218,7 +259,7 @@ class Inventory:
         for s in self.slots:
             if s is not None:
                 totals[s.item_id] = totals.get(s.item_id, 0) + s.count
-        kind_order = [KIND_AMMO, KIND_CONSUMABLE, KIND_PART, KIND_MATERIAL]
+        kind_order = [KIND_AMMO, KIND_CONSUMABLE, KIND_FOOD, KIND_PART, KIND_MATERIAL]
         rarity_order = [RARITY_EPIC, RARITY_RARE, RARITY_COMMON]
 
         def key(item_id):

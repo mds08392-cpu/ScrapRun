@@ -300,6 +300,12 @@ class Player:
             self.exhausted = False
         return self.stamina - old
 
+    def consume(self, item):
+        """소모품/음식 아이템 하나의 효과(체력/허기/스태미너)를 적용한다.
+        실제로 오른 값 {'체력': n, ...}을 반환한다 (비어 있으면 아무 효과가 없었으니 아이템을 쓰지 않는다)."""
+        gains = {'허기': self.eat(item.food), '체력': self.heal(item.heal), '스태미너': self.restore_stamina(item.stamina)}
+        return {k: v for k, v in gains.items() if v > 0}
+
     def heal(self, amount):
         """체력을 amount만큼 회복한다 (최대 체력까지). 실제 회복량을 반환한다."""
         old = self.hp

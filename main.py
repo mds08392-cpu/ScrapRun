@@ -13,7 +13,7 @@ from objects.loot_panel import LootPanel
 from objects.map_select import MapChoice, MapSelectUI
 from objects.player import Player
 from objects.tile_map import TileMap
-from objects.title_screen import TitleScreen
+from objects.title_screen import TitleScreen, _fill
 
 WINDOW_W, WINDOW_H = 960, 720
 OUTSIDE_MAP_COLOR = (12, 10, 9)   # 맵이 창보다 작을 때 맵 바깥(빈 곳)을 칠할 색
@@ -44,6 +44,7 @@ EXIT_DESTINATIONS = (
     ('harbor', '항구', ('바다를 낀 가장 넓은 지역.', '창고와 부두가 늘어서 있다.')),
 )
 LOOT_DIST = 40  # 플레이어 발밑에서 파밍 지점 칸까지 이 거리(px) 이내면 옆에 파밍 창이 뜬다
+TRAVEL_FADE_TIME = 0.7     # 지역 이동 후 검은 화면에서 밝아지는 시간 (초)
 DEBUG_DAMAGE = 25   # F4(테스트용)를 누르면 받는 피해 (사망/게임 오버 확인용, 적 구현 전 임시)
 
 
@@ -107,6 +108,8 @@ class Game:
         self.map_select = MapSelectUI(WINDOW_W, WINDOW_H, [MapChoice(key, map_paths[key], title, desc)
                                                            for key, title, desc in EXIT_DESTINATIONS])
         self.exit_armed = True      # 출구 밖으로 나갔다 다시 들어와야 지역 이동 창이 또 열린다
+        self.fade = 0.0             # 지역 이동 후 남은 밝아지기 시간
+        self.skip_dt = False        # 맵을 읽느라 걸린 시간을 다음 프레임 dt에 넣지 않기
         self.play_time = 0.0    # 살아 있던 시간 (게임 오버 화면의 생존 시간)
         self.cursor_shown = False   # 게임 오버 화면에서 시스템 커서를 켰는지
 
@@ -122,6 +125,8 @@ class Game:
             result = self.map_select.handle_event(event)
             if result == 'CANCEL':
                 self.close_map_select()
+            elif isinstance(result, MapChoice):
+                self.travel(result)
             return None
         taken, index = self.loot_panel.handle_event(event)
         if taken:
@@ -136,9 +141,7 @@ class Game:
         elif event.type == SDL_KEYDOWN and event.key == SDLK_F4:
             self.player.take_damage(DEBUG_DAMAGE)   # (테스트용) 체력 깎기
         elif event.type == SDL_KEYDOWN and event.key == SDLK_F2:
-            self.map_index = (self.map_index + 1) % len(MAPS)
-            self.tile_map = load_map(self.world, self.player, MAPS[self.map_index][1], self.tile_map)
-            self.exit_rects = self.build_exit_rects()
+            self.change_map((self.map_index + 1) % len(MAPS))
         elif event.type == SDL_KEYDOWN and event.key == SDLK_i:
             self.toggle_inventory()
         elif event.type == SDL_KEYDOWN and event.key == SDLK_e:
@@ -147,6 +150,22 @@ class Game:
             self.inventory_ui.handle_event(event)   # 창이 열린 동안에는 플레이어가 입력을 받지 않는다
         else:
             self.world.handle_event(event)
+
+    def change_map(self, index):
+        """MAPS[index] 맵을 불러와 플레이어를 그 맵에 세운다 (이전 맵/총알은 지운다)."""
+        self.map_index = index
+        self.tile_map = load_map(self.world, self.player, MAPS[index][1], self.tile_map)
+        self.exit_rects = self.build_exit_rects()
+        self.exit_armed = True
+        self.skip_dt = True
+
+    def travel(self, choice):
+        """지역 이동 창에서 고른 맵으로 이동하고 화면을 검은색에서 밝아지게 한다."""
+        index = [name for name, _ in MAPS].index(choice.key)
+        self.close_map_select()
+        self.change_map(index)
+        self.fade = TRAVEL_FADE_TIME
+        self.farming_hud.show(f'{choice.title}에 도착했습니다')
 
     def build_exit_rects(self):
         """지금 맵의 출구 칸 범위를 월드 좌표 사각형 (l, b, r, t) 목록으로 바꾼다."""
@@ -251,6 +270,9 @@ class Game:
         hide_cursor()   # 게임 중에는 시스템 커서 대신 Crosshair를 그린다
 
     def update(self, dt):
+        if self.skip_dt:
+            dt, self.skip_dt = 0.0, False
+        self.fade = max(0.0, self.fade - dt)
         self.world.update(dt)
         if self.player.dead:
             if self.inventory_ui.is_open:
@@ -301,7 +323,9 @@ class Game:
             self.loot_panel.draw()
             if not self.player.dead and not self.map_select.is_open:
                 self.crosshair.draw()
-        self.map_select.draw()       # 죽으면 조준선을 숨긴다
+        self.map_select.draw()
+        if self.fade > 0:
+            _fill(0, 0, WINDOW_W, WINDOW_H, (0, 0, 0, int(255 * self.fade / TRAVEL_FADE_TIME)))
         self.game_over.draw()
 
 

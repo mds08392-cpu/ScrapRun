@@ -1,11 +1,11 @@
-from pico2d import load_font
+from pico2d import load_font, load_image
 from sdl2 import (SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP,
                   SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT)
 
 from objects.gun import SLOTS, SLOT_NAMES
 from objects.gun_parts import RARITY_COMMON, RARITY_COLOR
-from objects.inventory import (AMMO_ID, ITEMS, KIND_AMMO, KIND_CONSUMABLE, KIND_MATERIAL, KIND_NAMES,
-                               KIND_PART, ItemStack)
+from objects.inventory import (AMMO_ID, ITEMS, KIND_AMMO, KIND_CONSUMABLE, KIND_FOOD, KIND_MATERIAL, KIND_NAMES,
+                               KIND_PART, USABLE_KINDS, ItemStack)
 from objects.title_screen import _fill, _frame, text_width
 
 # I키로 여는 인벤토리 창 (화면 가운데)
@@ -24,7 +24,8 @@ FOOT_H = 30             # 아래 조작 안내 줄 높이
 EQUIP_COL_W = 200       # 왼쪽 장착 칸 구역 폭 (칸 + 파츠 이름)
 COL_GAP = 24            # 장착 구역과 가방 사이
 
-ICON_SCALE = 3          # 아이콘 원본 12x12 px -> 36px
+ICON_SCALE = 3          # 글자 그림 아이콘 원본 12x12 px -> 36px
+IMAGE_ICON_SCALE = 2    # 이미지 아이콘(음식 등) 원본 16x16 px -> 32px
 
 DIM_COLOR = (0, 0, 0, 140)              # 창 뒤 화면 어둡게
 PANEL_COLOR = (22, 19, 17, 235)
@@ -223,12 +224,26 @@ def draw_icon(name, cx, cy, scale=ICON_SCALE):
         _fill(left + x0 * scale, bottom + y * scale, left + x1 * scale, bottom + (y + 1) * scale, color)
 
 
+_image_cache = {}
+
+
+def draw_item_icon(item, cx, cy):
+    """아이템 아이콘을 (cx, cy) 가운데에 그린다. 이미지가 있으면 이미지(정수 배율), 없으면 글자 그림."""
+    if item.image is None:
+        draw_icon(icon_name(item), cx, cy)
+        return
+    img = _image_cache.get(item.image)
+    if img is None:
+        img = _image_cache[item.image] = load_image(item.image)
+    img.draw(cx, cy, img.w * IMAGE_ICON_SCALE, img.h * IMAGE_ICON_SCALE)
+
+
 class InventoryUI:
     """플레이어 인벤토리 창. is_open일 때만 그리고, 열려 있는 동안 Game이 이벤트를 이쪽으로 보낸다.
 
     조작: 좌클릭 드래그 = 칸 이동 / 같은 아이템 합치기 / 다른 아이템과 맞바꾸기 / 파츠를 장착 칸에 놓아 장착,
           장착 칸에서 가방으로 끌어 해제
-          우클릭 = 파츠 장착·해제, 소모품 사용
+          우클릭 = 파츠 장착·해제, 소모품 사용, 음식 먹기
           [정렬] 버튼 = 종류/희귀도 순 정렬 + 같은 아이템 합치기
     """
 
@@ -361,21 +376,23 @@ class InventoryUI:
         return True
 
     def use_item(self, index):
-        """가방 index 칸의 소모품을 하나 쓴다."""
+        """가방 index 칸의 소모품/음식을 하나 쓴다. 아무 효과가 없으면(전부 가득 참) 쓰지 않는다."""
         inv = self.player.inventory
         stack = inv.slots[index]
-        if stack is None or stack.item.kind != KIND_CONSUMABLE:
+        if stack is None or stack.item.kind not in USABLE_KINDS:
             return False
-        healed = self.player.heal(stack.item.heal)
-        if healed <= 0:
-            self.notify('체력이 가득 차 있습니다')
+        item = stack.item
+        gains = self.player.consume(item)
+        if not gains:
+            self.notify('배가 부릅니다' if item.kind == KIND_FOOD else '체력이 가득 차 있습니다')
             return False
         inv.remove_at(index, 1)
-        self.notify(f'{stack.item.name} 사용: 체력 +{healed}')
+        verb = '먹음' if item.kind == KIND_FOOD else '사용'
+        self.notify(f'{item.name} {verb}: ' + ', '.join(f'{k} +{round(v)}' for k, v in gains.items()))
         return True
 
     def right_click(self, where):
-        """우클릭: 파츠면 장착/해제, 소모품이면 사용."""
+        """우클릭: 파츠면 장착/해제, 소모품이면 사용, 음식이면 먹기."""
         if where is None:
             return
         kind, key = where
@@ -387,7 +404,7 @@ class InventoryUI:
             return
         if item.kind == KIND_PART:
             self.equip_from_grid(key)
-        elif item.kind == KIND_CONSUMABLE:
+        elif item.kind in USABLE_KINDS:
             self.use_item(key)
 
     def drop(self, src, dst):
@@ -449,7 +466,7 @@ class InventoryUI:
     def draw_stack(self, stack, cx, cy):
         """아이템 아이콘 + 개수(2개 이상일 때)를 그린다."""
         item = stack.item
-        draw_icon(icon_name(item), cx, cy)
+        draw_item_icon(item, cx, cy)
         if stack.count > 1:
             self._text_right(self.font_small, cx + SLOT // 2 - 4, cy - SLOT // 2 + 9, str(stack.count), TEXT_MAIN)
 
@@ -496,6 +513,8 @@ class InventoryUI:
             lines.append(('우클릭: 장착', TEXT_DIM, self.font_small))
         elif item.kind == KIND_CONSUMABLE:
             lines.append(('우클릭: 사용', TEXT_DIM, self.font_small))
+        elif item.kind == KIND_FOOD:
+            lines.append(('우클릭: 먹기', TEXT_DIM, self.font_small))
         return lines
 
     def draw_tooltip(self, where):
@@ -529,7 +548,7 @@ class InventoryUI:
         title_y = self.t - 20
         self._text(self.font_title, self.l + PAD, title_y, '인벤토리', TEXT_TITLE)
         self._text_right(self.font, self.r - PAD, title_y,
-                         f'체력 {p.hp}/{p.max_hp}    탄약 {p.ammo} / {inv.count(AMMO_ID)}', TEXT_HP)
+                         f'체력 {p.hp}/{p.max_hp}   허기 {round(p.hunger)}   탄약 {p.ammo} / {inv.count(AMMO_ID)}', TEXT_HP)
         _fill(self.l + PAD, self.t - 38, self.r - PAD, self.t - 37, BORDER_COLOR)
         head_y = self.body_t + 10
         self._text(self.font, self.equip_l, head_y, f'{p.gun.name} 파츠', TEXT_LABEL)
@@ -557,7 +576,7 @@ class InventoryUI:
             self._text(self.font, r + 10, cy + 9, SLOT_NAMES[slot], TEXT_LABEL)
             if item is not None:
                 if self.drag != ('equip', slot):
-                    draw_icon(icon_name(item), cx, cy)
+                    draw_item_icon(item, cx, cy)
                 self._text(self.font, r + 10, cy - 10, part.name, RARITY_COLOR[part.rarity])
             else:
                 self._text(self.font, r + 10, cy - 10, '비어 있음', TEXT_DIM)
@@ -576,13 +595,13 @@ class InventoryUI:
             self._text(self.font_small, self.l + PAD, foot_y, self.message, TEXT_TITLE)
         else:
             self._text(self.font_small, self.l + PAD, foot_y,
-                       '드래그: 이동/장착    우클릭: 장착·해제·사용    I / ESC: 닫기', TEXT_DIM)
+                       '드래그: 이동/장착    우클릭: 장착·해제·사용·먹기    I / ESC: 닫기', TEXT_DIM)
 
         # 끌고 있는 아이템은 마우스 위치에, 아니면 마우스 아래 아이템 툴팁
         if self.drag is not None:
             if self.drag[0] == 'grid':
                 self.draw_stack(inv.slots[self.drag[1]], *self.mouse)
             else:
-                draw_icon(icon_name(drag_item), *self.mouse)
+                draw_item_icon(drag_item, *self.mouse)
         elif self.item_at(hover) is not None:
             self.draw_tooltip(hover)

@@ -17,6 +17,7 @@ GAP = 3                     # 아이콘과 숫자 사이
 GLYPHS = '0123456789/'
 ROW_WHITE, ROW_RED, ROW_GRAY = 0, 1, 2      # digits.png 행 (위에서부터)
 LOW_AMMO_RATIO = 0.25       # 탄창이 이 비율 이하이면 현재 탄약을 빨간색으로
+WINDOW_H_FOR_HUD = 720      # 화면 높이 (왼쪽 위 상태 HUD 위치 계산용, main.WINDOW_H와 같게)
 
 PANEL_COLOR = (16, 13, 11, 170)         # 반투명 배경
 BORDER_COLOR = (92, 80, 66, 255)
@@ -219,3 +220,96 @@ class GunPartsHud:
             if change:
                 self.font.draw(x + 170, y, change, color)
             y -= PARTS_LINE_H
+
+
+# ---------------------------------------------------------------
+# 왼쪽 위 상태 HUD: 체력 / 스태미너 / 허기 막대
+# ---------------------------------------------------------------
+STATUS_MARGIN = 12
+STATUS_PAD = 8
+STATUS_ROW_H = 22
+STATUS_LABEL_W = 58         # 이름 칸 폭
+STATUS_BAR_W, STATUS_BAR_H = 170, 12
+STATUS_VALUE_W = 82         # 숫자 + 상태 글자 칸 폭
+
+HP_COLOR = (215, 65, 60)
+STAMINA_COLOR = (110, 200, 90)
+EXHAUSTED_COLOR = (130, 120, 95)    # 탈진 중 스태미너 막대 (다시 달릴 수 있을 때까지)
+HUNGER_COLOR = (230, 150, 60)
+BAR_SHADE = (0, 0, 0, 70)           # 막대 아래쪽 절반 어둡게 (입체감)
+MARKER_COLOR = (235, 235, 235)
+
+
+class StatusHud:
+    """왼쪽 위에 체력/스태미너/허기를 막대로 그린다. UI라서 main에서 직접 그린다.
+    스태미너가 탈진 상태면 막대를 회색으로 바꾸고 다시 달릴 수 있는 지점(STAMINA_RUN_MIN)에 눈금을 그린다.
+    허기가 낮으면 '배고픔', 0이면 '굶주림'을 깜빡이며 표시한다."""
+
+    def __init__(self, player):
+        self.player = player
+        self.font = _load_font(13)
+        self.time = 0.0
+
+    def update(self, dt):
+        self.time += dt
+
+    def blink(self):
+        return int(self.time * 3) % 2 == 0
+
+    def rows(self):
+        """[(이름, 현재값, 최대값, 막대 색, 상태 글자, 상태 색, 눈금 비율 또는 None)]"""
+        from objects.player import STAMINA_RUN_MIN
+        p = self.player
+        st_color, st_tag, marker = STAMINA_COLOR, '', None
+        if p.exhausted:
+            st_color, st_tag, marker = EXHAUSTED_COLOR, '탈진', STAMINA_RUN_MIN / p.max_stamina
+        hu_tag = ''
+        if p.hunger <= 0:
+            hu_tag = '굶주림'
+        elif p.is_hungry():
+            hu_tag = '배고픔'
+        return [
+            ('체력', p.hp, p.max_hp, HP_COLOR, '', TEXT_VALUE, None),
+            ('스태미너', p.stamina, p.max_stamina, st_color, st_tag, TEXT_LABEL, marker),
+            ('허기', p.hunger, p.max_hunger, HUNGER_COLOR, hu_tag, TEXT_BAD, None),
+        ]
+
+    def draw(self):
+        rows = self.rows()
+        w = STATUS_PAD * 2 + STATUS_LABEL_W + STATUS_BAR_W + 8 + STATUS_VALUE_W
+        h = STATUS_PAD * 2 + STATUS_ROW_H * len(rows)
+        l = STATUS_MARGIN
+        t = WINDOW_H_FOR_HUD - STATUS_MARGIN
+        b, r = t - h, l + w
+
+        SDL_SetRenderDrawBlendMode(pico2d_core.renderer, SDL_BLENDMODE_BLEND)
+        draw_rectangle(l, b, r, t, *PANEL_COLOR, True)
+        SDL_SetRenderDrawBlendMode(pico2d_core.renderer, SDL_BLENDMODE_NONE)
+        draw_rectangle(l, b, r, t, *BORDER_COLOR)
+
+        y = t - STATUS_PAD - STATUS_ROW_H // 2
+        for name, cur, mx, color, tag, tag_color, marker in rows:
+            bar_l = l + STATUS_PAD + STATUS_LABEL_W
+            bar_b = y - STATUS_BAR_H // 2
+            bar_r, bar_t = bar_l + STATUS_BAR_W, bar_b + STATUS_BAR_H
+            ratio = max(0.0, min(1.0, cur / mx)) if mx else 0.0
+
+            draw_rectangle(bar_l, bar_b, bar_r - 1, bar_t - 1, *BAR_BG_COLOR, True)
+            if ratio > 0:
+                fill_r = bar_l + max(1, round(STATUS_BAR_W * ratio))
+                draw_rectangle(bar_l, bar_b, fill_r - 1, bar_t - 1, *color, 255, True)
+                SDL_SetRenderDrawBlendMode(pico2d_core.renderer, SDL_BLENDMODE_BLEND)
+                draw_rectangle(bar_l, bar_b, fill_r - 1, bar_b + STATUS_BAR_H // 2 - 1, *BAR_SHADE, True)
+                SDL_SetRenderDrawBlendMode(pico2d_core.renderer, SDL_BLENDMODE_NONE)
+            if marker is not None:
+                mx_x = bar_l + round(STATUS_BAR_W * marker)
+                draw_rectangle(mx_x, bar_b - 2, mx_x + 1, bar_t + 1, *MARKER_COLOR, 255, True)
+            draw_rectangle(bar_l - 1, bar_b - 1, bar_r, bar_t, *BORDER_COLOR)
+
+            if self.font is not None:
+                self.font.draw(l + STATUS_PAD, y, name, TEXT_LABEL)
+                value = f'{int(cur + 0.5) if isinstance(cur, float) else cur}'
+                self.font.draw(bar_r + 8, y, value, TEXT_VALUE)
+                if tag and (tag_color is not TEXT_BAD or self.blink()):
+                    self.font.draw(bar_r + 8 + 34, y, tag, tag_color if tag_color is TEXT_BAD else TEXT_NONE)
+            y -= STATUS_ROW_H

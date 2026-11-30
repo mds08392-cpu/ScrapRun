@@ -4,7 +4,7 @@ from core.camera import camera
 from core.world import World
 from objects.crosshair import Crosshair
 from objects.farming_hud import FarmingHud
-from objects.hud import AmmoHud, GunPartsHud
+from objects.hud import AmmoHud, GunPartsHud, StatusHud
 from objects.inventory_ui import InventoryUI
 from objects.laser import LaserSight
 from objects.loot import describe, loot_spot
@@ -75,6 +75,7 @@ class Game:
 
         self.crosshair = Crosshair(self.player)   # UI라서 World(y축 정렬)에 넣지 않고 맨 마지막에 직접 그린다
         self.ammo_hud = AmmoHud(self.player)      # 왼쪽 아래 탄약 표시 (UI)
+        self.status_hud = StatusHud(self.player)  # 왼쪽 위 체력/스태미너/허기 막대 (UI)
         self.parts_hud = GunPartsHud(self.player, WINDOW_W, WINDOW_H)   # 오른쪽 아래 총기 파츠/능력치 (F3 켜기/끄기)
         self.laser = LaserSight(self.player)      # 레이저 도트 파츠를 달았을 때만 보임 (y축 정렬 없이 월드 위에)
         self.inventory_ui = InventoryUI(self.player, WINDOW_W, WINDOW_H)   # I키 인벤토리 창 (맨 위에 그림)
@@ -136,6 +137,7 @@ class Game:
         camera.follow(*self.player.camera_target())   # 배율 조준 중이면 마우스 쪽으로 더 본다
         self.crosshair.update(dt)
         self.inventory_ui.update(dt)
+        self.status_hud.update(dt)
         self.farming_hud.target = None if self.inventory_ui.is_open else self.nearby_spot()
         self.farming_hud.update(dt)
 
@@ -148,6 +150,7 @@ class Game:
             self.tile_map.draw_debug()
             self.player.draw_hitbox()
         self.ammo_hud.draw()
+        self.status_hud.draw()
         self.parts_hud.draw()
         self.farming_hud.draw()
         if self.inventory_ui.is_open:

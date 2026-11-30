@@ -183,7 +183,8 @@ class Game:
         """지금 맵의 SOLDIER_SPAWNS 칸마다 병사를 세운다 (발밑이 칸 중심)."""
         for col, row in SOLDIER_SPAWNS.get(MAPS[self.map_index][0], []):
             l, b, r, t = self.tile_map.cell_rect(col, row)
-            soldier = Soldier((l + r) / 2, (b + t) / 2 + SOLDIER_FOOT_OFFSET, self.world, self.tile_map)
+            soldier = Soldier((l + r) / 2, (b + t) / 2 + SOLDIER_FOOT_OFFSET, self.world, self.tile_map,
+                              target=self.player)
             self.world.add_object(soldier, World.LAYER_MONSTER)
 
     def travel(self, choice):

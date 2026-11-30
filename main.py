@@ -83,12 +83,15 @@ class Game:
         self.farming_hud = FarmingHud(WINDOW_W, WINDOW_H)   # 파밍 지점 [E] 안내 + 획득 알림
         self.game_over = GameOverScreen(WINDOW_W, WINDOW_H)  # 사망 후 화면 (맨 위에 그림)
         self.play_time = 0.0    # 살아 있던 시간 (게임 오버 화면의 생존 시간)
+        self.cursor_shown = False   # 게임 오버 화면에서 시스템 커서를 켰는지
 
         self.show_collision = False  # F1: 벽 칸 / 덩어리 / 실내 영역 / 피벗 / 파밍 지점 / 충돌 박스 디버그 표시
 
     def handle_event(self, event):
+        """이벤트를 처리한다. 게임 오버 화면에서 버튼을 누르면 'RESTART' / 'TITLE'을 반환한다."""
         if self.player.dead:
-            return      # 사망 후에는 게임 입력(이동/인벤토리/파밍/맵 전환)을 받지 않는다
+            # 사망 후에는 게임 입력(이동/인벤토리/파밍/맵 전환)을 받지 않고 게임 오버 화면만 입력을 받는다
+            return self.game_over.handle_event(event)
         if event.type == SDL_KEYDOWN and event.key == SDLK_F1:
             self.show_collision = not self.show_collision
         elif event.type == SDL_KEYDOWN and event.key == SDLK_F3:
@@ -143,6 +146,9 @@ class Game:
                 self.close_inventory()      # 인벤토리를 연 채로 죽으면 창을 닫는다
             self.game_over.survived = self.play_time
             self.game_over.update(dt, self.player.death_finished)
+            if self.game_over.is_ready and not self.cursor_shown:
+                show_cursor()               # 버튼을 누를 수 있게 시스템 커서를 보여 준다
+                self.cursor_shown = True
         else:
             self.play_time += dt
         self.tile_map.update_occlusion(self.player.x, self.player.sort_y)  # 건물 안이면 플레이어를 건물 위에 그림
@@ -203,7 +209,14 @@ def main():
                     hide_cursor()   # 게임 중에는 시스템 커서 대신 Crosshair를 직접 그린다
                     prev_time = get_time()   # 맵 로딩 시간이 다음 프레임 dt에 들어가지 않게
             else:
-                game.handle_event(event)
+                result = game.handle_event(event)
+                if result == 'RESTART':     # 게임 오버 -> 처음부터 다시
+                    game = Game()
+                    hide_cursor()
+                    prev_time = get_time()
+                elif result == 'TITLE':     # 게임 오버 -> 메인 화면
+                    game = None
+                    show_cursor()
 
         clear_canvas()
         if game is None:

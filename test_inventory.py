@@ -76,6 +76,34 @@ def test_sort_merges():
     assert inv.slots[3] is None
 
 
+class _Spot:
+    items = None
+
+
+def test_roll_loot_valid():
+    import random
+    from objects.loot import roll_loot
+    rng = random.Random(1)
+    for _ in range(200):
+        loot = roll_loot(rng)
+        assert 1 <= len(loot) <= 3
+        assert all(item_id in ITEMS and n >= 1 for item_id, n in loot)
+
+
+def test_loot_spot_keeps_leftover():
+    import random
+    from objects.loot import loot_spot
+    spot = _Spot()
+    spot.items = [(AMMO_ID, 10), ('scrap', 3)]
+    inv = Inventory(1, 1)
+    gained, left = loot_spot(spot, inv, random.Random(0))
+    assert gained == [(AMMO_ID, 10)] and left
+    assert spot.items == [('scrap', 3)]          # 못 넣은 건 상자에 남는다
+    inv.take(0)
+    gained, left = loot_spot(spot, inv)
+    assert gained == [('scrap', 3)] and not left and spot.items == []
+
+
 if __name__ == '__main__':
     tests = [v for k, v in dict(globals()).items() if k.startswith('test_') and callable(v)]
     for t in tests:

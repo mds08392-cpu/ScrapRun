@@ -127,12 +127,18 @@ class RoofObject(MapObject):
 
 
 class FarmingSpot:
-    """파밍 지점 한 칸 (farming 레이어). 아이템/파밍 상태는 추후 구현."""
+    """파밍 지점 한 칸 (farming 레이어). 근처에서 E를 누르면 내용물을 인벤토리로 옮긴다 (objects/loot.py)."""
 
     def __init__(self, col, row, left, bottom, right, top):
         self.col, self.row = col, row
         self.rect = (left, bottom, right, top)
         self.x, self.y = (left + right) / 2, (bottom + top) / 2   # 칸 중심 (월드 좌표)
+        self.items = None   # 내용물 [(아이템 id, 개수)]. 처음 열 때 정한다 (None = 아직 안 열어 봄)
+
+    @property
+    def is_empty(self):
+        """한 번 열어서 다 챙겼으면 True."""
+        return self.items is not None and not self.items
 
     def distance_to(self, x, y):
         """(x, y)에서 이 칸 사각형까지의 최단 거리 (안에 있으면 0)."""

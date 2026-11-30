@@ -3,9 +3,11 @@ from pico2d import *
 from core.camera import camera
 from core.world import World
 from objects.crosshair import Crosshair
+from objects.farming_hud import FarmingHud
 from objects.hud import AmmoHud, GunPartsHud
 from objects.inventory_ui import InventoryUI
 from objects.laser import LaserSight
+from objects.loot import describe, loot_spot
 from objects.player import Player
 from objects.tile_map import TileMap
 from objects.title_screen import TitleScreen
@@ -22,6 +24,7 @@ MAPS = [
     ('harbor', 'resources/images/maps/harbor.json'),
 ]
 START_MAP = 1  # 게임 시작 시 맵 (MAPS 인덱스, default_map)
+LOOT_DIST = 40  # 플레이어 발밑에서 파밍 지점 칸까지 이 거리(px) 이내면 E로 파밍
 
 
 def load_map(world, player, path, old_map=None):
@@ -75,6 +78,7 @@ class Game:
         self.parts_hud = GunPartsHud(self.player, WINDOW_W, WINDOW_H)   # 오른쪽 아래 총기 파츠/능력치 (F3 켜기/끄기)
         self.laser = LaserSight(self.player)      # 레이저 도트 파츠를 달았을 때만 보임 (y축 정렬 없이 월드 위에)
         self.inventory_ui = InventoryUI(self.player, WINDOW_W, WINDOW_H)   # I키 인벤토리 창 (맨 위에 그림)
+        self.farming_hud = FarmingHud(WINDOW_W, WINDOW_H)   # 파밍 지점 [E] 안내 + 획득 알림
 
         self.show_collision = False  # F1: 벽 칸 / 덩어리 / 실내 영역 / 피벗 / 파밍 지점 / 충돌 박스 디버그 표시
 
@@ -88,6 +92,8 @@ class Game:
             self.tile_map = load_map(self.world, self.player, MAPS[self.map_index][1], self.tile_map)
         elif event.type == SDL_KEYDOWN and event.key == SDLK_i:
             self.toggle_inventory()
+        elif event.type == SDL_KEYDOWN and event.key == SDLK_e and not self.inventory_ui.is_open:
+            self.try_loot()
         elif self.inventory_ui.is_open:
             self.inventory_ui.handle_event(event)   # 창이 열린 동안에는 플레이어가 입력을 받지 않는다
         else:
@@ -102,6 +108,24 @@ class Game:
             self.inventory_ui.open()
             show_cursor()
 
+    def nearby_spot(self):
+        """플레이어 발밑 근처의 아직 다 챙기지 않은 파밍 지점 (없으면 None)."""
+        spot = self.tile_map.farming_spot_near(self.player.x, self.player.sort_y, LOOT_DIST)
+        return None if spot is None or spot.is_empty else spot
+
+    def try_loot(self):
+        """E: 근처 파밍 지점의 내용물을 인벤토리에 넣고 획득 알림을 띄운다."""
+        spot = self.nearby_spot()
+        if spot is None:
+            return
+        gained, left_over = loot_spot(spot, self.player.inventory)
+        if gained:
+            self.farming_hud.show('획득: ' + describe(gained))
+        if left_over:
+            self.farming_hud.show('가방이 가득 차서 일부를 챙기지 못했습니다', warn=True)
+        elif not gained:
+            self.farming_hud.show('아무것도 없습니다')
+
     def close_inventory(self):
         self.inventory_ui.close()
         hide_cursor()   # 게임 중에는 시스템 커서 대신 Crosshair를 그린다
@@ -112,6 +136,8 @@ class Game:
         camera.follow(*self.player.camera_target())   # 배율 조준 중이면 마우스 쪽으로 더 본다
         self.crosshair.update(dt)
         self.inventory_ui.update(dt)
+        self.farming_hud.target = None if self.inventory_ui.is_open else self.nearby_spot()
+        self.farming_hud.update(dt)
 
     def draw(self):
         # 맵 바깥은 pico2d 기본 배경(회색 격자) 대신 어두운 색으로 덮는다
@@ -123,6 +149,7 @@ class Game:
             self.player.draw_hitbox()
         self.ammo_hud.draw()
         self.parts_hud.draw()
+        self.farming_hud.draw()
         if self.inventory_ui.is_open:
             self.inventory_ui.draw()
         else:

@@ -26,6 +26,7 @@ MAPS = [
 ]
 START_MAP = 1  # 게임 시작 시 맵 (MAPS 인덱스, default_map)
 LOOT_DIST = 40  # 플레이어 발밑에서 파밍 지점 칸까지 이 거리(px) 이내면 E로 파밍
+DEBUG_DAMAGE = 25   # F4(테스트용)를 누르면 받는 피해 (사망/게임 오버 확인용, 적 구현 전 임시)
 
 
 def load_map(world, player, path, old_map=None):
@@ -96,6 +97,8 @@ class Game:
             self.show_collision = not self.show_collision
         elif event.type == SDL_KEYDOWN and event.key == SDLK_F3:
             self.parts_hud.toggle()
+        elif event.type == SDL_KEYDOWN and event.key == SDLK_F4:
+            self.player.take_damage(DEBUG_DAMAGE)   # (테스트용) 체력 깎기
         elif event.type == SDL_KEYDOWN and event.key == SDLK_F2:
             self.map_index = (self.map_index + 1) % len(MAPS)
             self.tile_map = load_map(self.world, self.player, MAPS[self.map_index][1], self.tile_map)

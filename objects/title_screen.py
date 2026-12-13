@@ -7,15 +7,24 @@ from sdl2 import (SDL_SetRenderDrawBlendMode, SDL_BLENDMODE_BLEND, SDL_BLENDMODE
                   SDL_KEYDOWN, SDLK_RETURN, SDLK_KP_ENTER)
 from sdl2.sdlttf import TTF_SizeUTF8
 
-# 메인(타이틀) 화면: 제목, [게임 시작] 버튼, 게임 불러오기 슬롯 칸
-# 저장 기능은 아직 없으므로 불러오기 슬롯은 모두 '비어 있음'으로 표시하고 누를 수 없다.
+# 메인(타이틀) 화면: 제목, [게임 시작] 버튼, 목표와 조작법 패널
 
 FONT_CANDIDATES = ('C:/Windows/Fonts/malgunbd.ttf', 'C:/Windows/Fonts/malgun.ttf',
                    'C:/Windows/Fonts/gulim.ttc', '/System/Library/Fonts/AppleSDGothicNeo.ttc')
 
 TITLE_TEXT = 'SCRAP RUN'
-SUBTITLE_TEXT = '고철을 모아 살아남아라'
-SAVE_SLOT_COUNT = 3
+SUBTITLE_TEXT = '7일 안에 차를 고쳐 이 마을을 탈출하라'
+GOAL_LINES = (
+    '매일 아침 무전으로 차량 부품 하나의 위치가 잡힌다.',
+    '파밍 지역(빅팜 / 공장 / 항구)에서 부품과 물자를 챙기고,',
+    '초록 탈출 지점에서 버텨 기지로 돌아와 차량에 달자.',
+    '부품 5개를 모두 달고 시동을 걸면 탈출 성공.',
+)
+CONTROL_LINES = (
+    ('WASD 이동', 'Shift 달리기', 'Space 대시'),
+    ('좌클릭 사격', '우클릭 조준', 'R 재장전'),
+    ('E 파밍 / 장착', 'I 인벤토리', 'ESC 일시 정지'),
+)
 
 BG_COLOR = (22, 19, 17)
 STRIPE_COLOR = (30, 26, 23)
@@ -82,56 +91,36 @@ def _frame(l, b, r, t, color, thick=2):
 
 
 class TitleScreen:
-    """메인 화면. handle_event가 'START'를 반환하면 main이 게임을 시작한다.
-    (불러오기 슬롯을 누르면 ('LOAD', 슬롯 번호)를 반환하도록 되어 있지만 지금은 슬롯이 모두 비어 있어 눌리지 않는다.)"""
+    """메인 화면. handle_event가 'START'를 반환하면 main이 게임을 시작한다."""
 
     def __init__(self, w, h):
         self.w, self.h = w, h
         self.font_title = _load_font(64)
         self.font_sub = _load_font(16)
         self.font_button = _load_font(24)
-        self.font_text = _load_font(16)
+        self.font_text = _load_font(15)
+        self.time = 0.0
 
         cx = w // 2
-        self.start_button = Button(cx, h // 2 + 30, 280, 56, '게임 시작')
-
-        # 게임 불러오기 패널 (슬롯 SAVE_SLOT_COUNT개)
-        self.slot_w, self.slot_h, self.slot_gap = 360, 44, 8
-        self.panel_w = self.slot_w + 32
-        self.panel_t = h // 2 - 30
-        self.panel_head = 40
-        self.panel_h = self.panel_head + SAVE_SLOT_COUNT * (self.slot_h + self.slot_gap) + 8
-        self.panel_b = self.panel_t - self.panel_h
-        self.slots = []
-        for i in range(SAVE_SLOT_COUNT):
-            top = self.panel_t - self.panel_head - i * (self.slot_h + self.slot_gap)
-            slot = Button(cx, top - self.slot_h // 2, self.slot_w, self.slot_h,
-                          f'슬롯 {i + 1}', enabled=False)
-            slot.info = '저장된 게임 없음'
-            self.slots.append(slot)
-
-    def _update_hover(self, x, y):
-        self.start_button.hover = self.start_button.contains(x, y)
-        for slot in self.slots:
-            slot.hover = slot.contains(x, y)
+        self.start_button = Button(cx, h // 2 + 50, 280, 56, '게임 시작')
+        self.panel_w = 560
+        self.panel_t = h // 2 - 4
+        self.panel_b = self.panel_t - 250
 
     def handle_event(self, event):
-        """이벤트를 처리하고 선택 결과('START' / ('LOAD', i) / None)를 반환한다."""
+        """이벤트를 처리하고 선택 결과('START' / None)를 반환한다."""
         if event.type == SDL_KEYDOWN and event.key in (SDLK_RETURN, SDLK_KP_ENTER):
             return 'START'
         if event.type in (SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN):
             x, y = event.x, self.h - 1 - event.y
-            self._update_hover(x, y)
-            if event.type == SDL_MOUSEBUTTONDOWN and event.button == SDL_BUTTON_LEFT:
-                if self.start_button.contains(x, y):
-                    return 'START'
-                for i, slot in enumerate(self.slots):
-                    if slot.enabled and slot.contains(x, y):
-                        return 'LOAD', i
+            self.start_button.hover = self.start_button.contains(x, y)
+            if (event.type == SDL_MOUSEBUTTONDOWN and event.button == SDL_BUTTON_LEFT
+                    and self.start_button.contains(x, y)):
+                return 'START'
         return None
 
     def update(self, dt):
-        pass
+        self.time += dt
 
     @staticmethod
     def _text_center(font, cx, cy, text, color):
@@ -147,8 +136,8 @@ class TitleScreen:
             _fill(0, y, w, y + 4, STRIPE_COLOR)
 
         # 제목
-        self._text_center(self.font_title, w // 2, h - 150, TITLE_TEXT, TEXT_TITLE)
-        self._text_center(self.font_sub, w // 2, h - 205, SUBTITLE_TEXT, TEXT_SUB)
+        self._text_center(self.font_title, w // 2, h - 140, TITLE_TEXT, TEXT_TITLE)
+        self._text_center(self.font_sub, w // 2, h - 195, SUBTITLE_TEXT, TEXT_SUB)
 
         # 게임 시작 버튼
         btn = self.start_button
@@ -156,18 +145,25 @@ class TitleScreen:
         _frame(btn.l, btn.b, btn.r, btn.t, BUTTON_BORDER_HOVER if btn.hover else BORDER_COLOR, 3)
         self._text_center(self.font_button, btn.cx, btn.cy, btn.label, TEXT_MAIN)
 
-        # 게임 불러오기 패널
+        # 목표 / 조작법 패널
         pl, pr = w // 2 - self.panel_w // 2, w // 2 + self.panel_w // 2
         _fill(pl, self.panel_b, pr, self.panel_t, PANEL_COLOR)
         _frame(pl, self.panel_b, pr, self.panel_t, BORDER_COLOR)
-        self._text_center(self.font_text, w // 2, self.panel_t - self.panel_head // 2, '게임 불러오기', TEXT_TITLE)
-        for slot in self.slots:
-            _fill(slot.l, slot.b, slot.r, slot.t, SLOT_HOVER_COLOR if slot.hover else SLOT_COLOR)
-            _frame(slot.l, slot.b, slot.r, slot.t,
-                   BUTTON_BORDER_HOVER if (slot.hover and slot.enabled) else BORDER_COLOR, 1)
-            if self.font_text:
-                self.font_text.draw(slot.l + 14, slot.cy, slot.label, TEXT_MAIN if slot.enabled else TEXT_SUB)
-                info_w = text_width(self.font_text, slot.info)
-                self.font_text.draw(slot.r - 14 - info_w, slot.cy, slot.info, TEXT_DIM)
+        y = self.panel_t - 22
+        self._text_center(self.font_text, w // 2, y, '목표', TEXT_TITLE)
+        y -= 26
+        for line in GOAL_LINES:
+            self._text_center(self.font_text, w // 2, y, line, TEXT_MAIN)
+            y -= 22
+        y -= 8
+        _fill(pl + 20, y + 8, pr - 20, y + 9, BORDER_COLOR)
+        y -= 14
+        self._text_center(self.font_text, w // 2, y, '조작법', TEXT_TITLE)
+        y -= 24
+        col_w = (self.panel_w - 40) / 3
+        for row in CONTROL_LINES:
+            for i, text in enumerate(row):
+                self._text_center(self.font_text, pl + 20 + col_w * (i + 0.5), y, text, TEXT_SUB)
+            y -= 20
 
         self._text_center(self.font_sub, w // 2, 30, 'Enter / 클릭: 게임 시작    ESC: 종료', TEXT_DIM)

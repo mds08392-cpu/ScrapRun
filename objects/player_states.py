@@ -1,5 +1,7 @@
 from pico2d import *
 
+from core import sound
+
 WINDOW_W, WINDOW_H = 960, 720
 FRAME_W, FRAME_H = 48, 64
 FRAME_COUNT = 8                 # 한 방향당 프레임 수
@@ -202,6 +204,7 @@ class Dash:
     def enter(p, e):
         """대시 방향/스프라이트 방향을 고정하고 조준·행동을 해제한다."""
         p.frame = 0
+        sound.play('dash')
         p.stop_aim()
         p.cancel_reload()
         p.action = 'NONE'

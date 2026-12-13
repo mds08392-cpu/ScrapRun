@@ -3,6 +3,7 @@ import random
 
 from pico2d import *
 
+from core import sound
 from core.camera import camera
 from core.state_machine import StateMachine
 from core.world import World
@@ -222,6 +223,7 @@ class Player:
 
         # 사망
         self.dead = False
+        self.hidden = False         # True면 그리지 않는다 (엔딩에서 차에 탔을 때)
         self.hurt_timer = 0.0       # 총에 맞은 뒤 남은 붉은 번쩍임 시간 (Game이 화면 가장자리에 그림)
         self.death_row = 'down'         # 쓰러질 때 고정된 방향 (Death.enter에서 정함)
 
@@ -327,7 +329,10 @@ class Player:
 
     def take_hit(self, damage, vx=0.0, vy=0.0):
         """적 총알에 맞음: 체력을 깎고 화면 가장자리를 붉게 번쩍인다."""
+        if self.dead:
+            return
         self.hurt_timer = HURT_FLASH_TIME
+        sound.play('hurt')
         self.take_damage(damage)
 
     def take_damage(self, amount):
@@ -344,6 +349,7 @@ class Player:
             return
         self.dead = True
         self.hp = 0
+        sound.play('player_death')
         self.cancel_reload()
         self.stop_shoot()
         self.stop_aim()
@@ -674,6 +680,8 @@ class Player:
         실제 발사는 update에서 쿨다운/탄약을 확인한 뒤 fire()로 한다."""
         if not self.can_act() or self.action == ACTION_RELOAD:
             return
+        if self.ammo == 0 and self.reserve_ammo == 0:
+            sound.play('dry_fire')      # 탄창도 예비 탄약도 없음: 찰칵
         if self.action != ACTION_SHOOT:
             self.action = ACTION_SHOOT
             self.shoot_frame = 0.0
@@ -707,6 +715,7 @@ class Player:
         self.action = ACTION_RELOAD
         self.reload_duration = self.gun.stat('reload_time')
         self.reload_timer = self.reload_duration
+        sound.play('reload')
 
     def cancel_reload(self):
         """Run/Dash 진입 시 재장전 취소 (탄약 변화 없음)."""
@@ -717,6 +726,7 @@ class Player:
     def finish_reload(self):
         """재장전 시간이 끝나면 인벤토리 탄약에서 탄창을 채우고, 누르고 있던 조준/사격을 다시 시작한다."""
         self.ammo += self.inventory.remove(AMMO_ID, max(0, self.max_ammo - self.ammo))
+        sound.play('reload_done')
         self.action = ACTION_NONE
         self.reload_timer = 0.0
         if self.aim_held:
@@ -765,6 +775,7 @@ class Player:
                        flash=not g.has_flag('hide_flash'), target_layer=World.LAYER_MONSTER)   # 적에게 맞음
         self.recoil_acc = min(self.recoil_acc + prof['recoil'] * self.gun.stat('recoil'), RECOIL_MAX)
         self.shoot_cooldown = self.gun.stat('fire_interval')
+        sound.play('shot', 0.6 if self.gun.has_flag('hide_flash') else 1.0)   # 소염기를 달면 조금 작게
         self.since_shot = 0.0
         self.shot_queued = False
         self.ammo -= 1
@@ -835,4 +846,6 @@ class Player:
 
     def draw(self):
         """상태 머신에 그리기를 위임한다."""
+        if self.hidden:
+            return
         self.state_machine.draw()

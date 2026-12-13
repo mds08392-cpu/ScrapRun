@@ -29,23 +29,30 @@ CARD_HOVER_COLOR = (50, 43, 36)
 CARD_BORDER = (70, 62, 54)
 THUMB_BORDER = (12, 10, 9)
 KEY_BG = (58, 48, 38)
+BADGE_COLOR = (240, 196, 80)
 
 SELECT_KEYS = {SDLK_1: 0, SDLK_2: 1, SDLK_3: 2, SDLK_KP_1: 0, SDLK_KP_2: 1, SDLK_KP_3: 2}
 
 
-def count_farming_spots(map_path):
-    """맵 JSON의 farming* 레이어에서 칠해진 칸 수 (카드에 '파밍 지점 n곳'으로 표시)."""
+def farming_cells(map_path):
+    """맵 JSON의 farming* 레이어에서 칠해진 칸 [(열, 행)] (행은 위에서부터, TileMap.farming_spots와 같은 칸)."""
     with open(map_path, encoding='utf-8') as f:
         data = json.load(f)
-    count = 0
+    cols = data['width']
+    cells = []
     stack = list(data['layers'])
     while stack:
         layer = stack.pop()
         if layer.get('type') == 'group':
             stack.extend(layer.get('layers', []))
         elif layer.get('type') == 'tilelayer' and layer['name'].startswith('farming'):
-            count += sum(1 for gid in layer.get('data', []) if gid)
-    return count
+            cells += [(i % cols, i // cols) for i, gid in enumerate(layer.get('data', [])) if gid]
+    return sorted(set(cells))
+
+
+def count_farming_spots(map_path):
+    """맵의 파밍 지점 수 (카드에 '파밍 지점 n곳'으로 표시)."""
+    return len(farming_cells(map_path))
 
 
 class MapChoice:
@@ -58,6 +65,7 @@ class MapChoice:
         except (IOError, OSError):
             self.thumb = None
         self.spots = count_farming_spots(map_path)
+        self.badge = None           # 카드 아래쪽 강조 글자 (오늘의 차량 부품 신호 등, Game이 정한다)
         self.rect = (0, 0, 0, 0)    # 화면 위치 (l, b, r, t), MapSelectUI가 정한다
 
 
@@ -158,6 +166,8 @@ class MapSelectUI:
         for line in choice.desc:
             self._text_center(self.font_small, cx, y, line, TEXT_SUB)
             y -= 18
+        if choice.badge:
+            self._text_center(self.font_small, cx, b + 35, choice.badge, BADGE_COLOR)
         self._text_center(self.font_small, cx, b + 16, f'파밍 지점 {choice.spots}곳', TEXT_DIM)
 
     def draw(self):

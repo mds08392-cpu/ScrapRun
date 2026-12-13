@@ -33,9 +33,9 @@ class FarmingHud:
         self.font = _load_font(14)
         self.toasts = []            # [(글자, 색, 남은 시간)]
 
-    def show(self, text, warn=False):
-        """화면 위쪽에 알림 한 줄을 추가한다 (최근 3줄까지)."""
-        self.toasts.append([text, WARN_COLOR if warn else TEXT_COLOR, TOAST_TIME])
+    def show(self, text, warn=False, color=None, duration=TOAST_TIME):
+        """화면 위쪽에 알림 한 줄을 추가한다 (최근 3줄까지). color를 주면 그 색으로."""
+        self.toasts.append([text, color or (WARN_COLOR if warn else TEXT_COLOR), duration])
         self.toasts = self.toasts[-3:]
 
     def update(self, dt):

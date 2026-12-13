@@ -4,12 +4,13 @@
 # 인벤토리는 칸(slot) 목록이고, 칸마다 None 또는 ItemStack(아이템 id + 개수)을 가진다.
 # 같은 아이템은 max_stack까지 한 칸에 쌓인다 (파츠는 1개씩).
 
-from objects.gun_parts import PARTS, RARITY_COMMON, RARITY_RARE, RARITY_EPIC
+from objects.gun_parts import PARTS, RARITY_COMMON, RARITY_RARE, RARITY_EPIC, RARITY_QUEST
 
 # 아이템 종류
 KIND_AMMO, KIND_PART, KIND_MATERIAL, KIND_CONSUMABLE, KIND_FOOD = 'ammo', 'part', 'material', 'consumable', 'food'
+KIND_VEHICLE = 'vehicle'    # 차량 탈출 부품 (시작 맵의 차량에 장착)
 KIND_NAMES = {KIND_AMMO: '탄약', KIND_PART: '총기 파츠', KIND_MATERIAL: '재료', KIND_CONSUMABLE: '소모품',
-              KIND_FOOD: '음식'}
+              KIND_FOOD: '음식', KIND_VEHICLE: '차량 부품'}
 USABLE_KINDS = (KIND_CONSUMABLE, KIND_FOOD)     # 우클릭으로 쓰는(먹는) 아이템 종류
 
 FOOD_IMAGE_DIR = 'resources/images/items/food'
@@ -102,6 +103,21 @@ register(
 )
 
 FOOD_IDS = tuple(i for i, it in ITEMS.items() if it.kind == KIND_FOOD)
+
+# 차량 탈출 부품 5종: 하루에 하나씩 파밍 지점에 놓이고(objects/escape.py), 다 모아 시작 맵 차량에 달면 탈출 엔딩
+register(
+    ItemDef('car_battery', '자동차 배터리', KIND_VEHICLE, rarity=RARITY_QUEST,
+            desc='방전되지 않은 배터리. 시동을 걸려면 꼭 필요하다'),
+    ItemDef('car_tire', '예비 타이어', KIND_VEHICLE, rarity=RARITY_QUEST,
+            desc='바람이 빠지지 않은 타이어. 터진 바퀴를 갈아 끼운다'),
+    ItemDef('spark_plug', '점화 플러그', KIND_VEHICLE, rarity=RARITY_QUEST,
+            desc='엔진에 불꽃을 튀겨 준다'),
+    ItemDef('fuel_can', '연료통', KIND_VEHICLE, rarity=RARITY_QUEST,
+            desc='휘발유가 가득 든 통. 마을을 벗어날 만큼은 된다'),
+    ItemDef('engine_part', '엔진 부품', KIND_VEHICLE, rarity=RARITY_QUEST,
+            desc='고장 난 엔진을 고칠 톱니바퀴 뭉치'),
+)
+VEHICLE_PART_IDS = tuple(i for i, it in ITEMS.items() if it.kind == KIND_VEHICLE)
 
 # 총기 파츠 -> 아이템 (id는 파츠 id와 같다)
 for _part in PARTS.values():
@@ -259,8 +275,8 @@ class Inventory:
         for s in self.slots:
             if s is not None:
                 totals[s.item_id] = totals.get(s.item_id, 0) + s.count
-        kind_order = [KIND_AMMO, KIND_CONSUMABLE, KIND_FOOD, KIND_PART, KIND_MATERIAL]
-        rarity_order = [RARITY_EPIC, RARITY_RARE, RARITY_COMMON]
+        kind_order = [KIND_VEHICLE, KIND_AMMO, KIND_CONSUMABLE, KIND_FOOD, KIND_PART, KIND_MATERIAL]
+        rarity_order = [RARITY_QUEST, RARITY_EPIC, RARITY_RARE, RARITY_COMMON]
 
         def key(item_id):
             it = ITEMS[item_id]

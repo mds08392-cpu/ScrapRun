@@ -2,10 +2,11 @@ from pico2d import load_font, load_image
 from sdl2 import (SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP,
                   SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT)
 
+from core import sound
 from objects.gun import SLOTS, SLOT_NAMES
 from objects.gun_parts import RARITY_COMMON, RARITY_COLOR
 from objects.inventory import (AMMO_ID, ITEMS, KIND_AMMO, KIND_CONSUMABLE, KIND_FOOD, KIND_MATERIAL, KIND_NAMES,
-                               KIND_PART, USABLE_KINDS, ItemStack)
+                               KIND_PART, KIND_VEHICLE, USABLE_KINDS, ItemStack)
 from objects.title_screen import _fill, _frame, text_width
 
 # I키로 여는 인벤토리 창 (화면 가운데)
@@ -179,6 +180,85 @@ ICONS = {
 }
 
 
+# 차량 탈출 부품 아이콘 (아이콘 이름 = 아이템 id)
+VEHICLE_ICONS = {
+    'car_battery': ({'k': (24, 24, 28), 'd': (70, 72, 80), 'y': (226, 180, 80), 'r': (210, 60, 50),
+                     'b': (80, 140, 220)}, (
+        "............",
+        "..kk....kk..",
+        "..rk....bk..",
+        "kkkkkkkkkkkk",
+        "kddddddddddk",
+        "kdyyyyyyyydk",
+        "kdyyyyyyyydk",
+        "kddddddddddk",
+        "kddddddddddk",
+        "kddddddddddk",
+        "kkkkkkkkkkkk",
+        "............",
+    )),
+    'car_tire': ({'k': (16, 16, 18), 't': (52, 52, 56), 'm': (150, 150, 158), 'l': (205, 205, 210),
+                  'd': (90, 90, 96)}, (
+        "....kkkk....",
+        "..kkttttkk..",
+        ".kttttttttk.",
+        ".ktttmmtttk.",
+        "kttmmddmmttk",
+        "kttmdlldmttk",
+        "kttmdlldmttk",
+        "kttmmddmmttk",
+        ".ktttmmtttk.",
+        ".kttttttttk.",
+        "..kkttttkk..",
+        "....kkkk....",
+    )),
+    'spark_plug': ({'k': (30, 30, 34), 'l': (200, 200, 206), 'w': (235, 232, 222), 'm': (150, 150, 158),
+                    'd': (100, 100, 108), 'a': (255, 170, 60)}, (
+        ".....kk.....",
+        ".....ll.....",
+        "....kllk....",
+        "....kwwk....",
+        "....kwwk....",
+        "....kwwk....",
+        "...kmmmmk...",
+        "...kmddmk...",
+        "...kmmmmk...",
+        "....kmmk....",
+        ".....mk.....",
+        "....a..a....",
+    )),
+    'fuel_can': ({'k': (30, 14, 12), 'm': (150, 150, 158), 'r': (180, 46, 36), 'R': (232, 96, 72)}, (
+        "....kkk.....",
+        "...kmmk.....",
+        "..kkkkkkkk..",
+        ".krrrrrrrrk.",
+        ".krRrrrrRrk.",
+        ".krrRrrRrrk.",
+        ".krrrRRrrrk.",
+        ".krrRrrRrrk.",
+        ".krRrrrrRrk.",
+        ".krrrrrrrrk.",
+        ".kkkkkkkkkk.",
+        "............",
+    )),
+    'engine_part': ({'k': (34, 34, 38), 'm': (160, 160, 168), 'd': (100, 100, 108)}, (
+        ".....kk.....",
+        "..k.kmmk.k..",
+        ".kmkmmmmkmk.",
+        "..kmmmmmmk..",
+        ".kmmmddmmmk.",
+        "kmmmd..dmmmk",
+        "kmmmd..dmmmk",
+        ".kmmmddmmmk.",
+        "..kmmmmmmk..",
+        ".kmkmmmmkmk.",
+        "..k.kmmk.k..",
+        ".....kk.....",
+    )),
+}
+ICONS.update(VEHICLE_ICONS)
+
+
 def _icon_runs(palette, rows):
     """아이콘 글자 그림을 가로로 이어진 같은 색 구간 [(x0, x1, y, color)]로 바꾼다 (y는 아래에서부터)."""
     runs = []
@@ -213,6 +293,8 @@ def icon_name(item):
         return 'medkit' if item.heal >= 50 else 'bandage'
     if item.kind == KIND_MATERIAL:
         return 'scrap'
+    if item.kind == KIND_VEHICLE:
+        return item.id
     return 'scrap'
 
 
@@ -387,6 +469,7 @@ class InventoryUI:
             self.notify('배가 부릅니다' if item.kind == KIND_FOOD else '체력이 가득 차 있습니다')
             return False
         inv.remove_at(index, 1)
+        sound.play('eat' if item.kind == KIND_FOOD else 'heal')
         verb = '먹음' if item.kind == KIND_FOOD else '사용'
         self.notify(f'{item.name} {verb}: ' + ', '.join(f'{k} +{round(v)}' for k, v in gains.items()))
         return True
@@ -522,6 +605,8 @@ class InventoryUI:
             hint = '우클릭: 사용'
         elif item.kind == KIND_FOOD:
             hint = '우클릭: 먹기'
+        elif item.kind == KIND_VEHICLE:
+            hint = '기지의 차량 옆에서 E: 장착'
         return self.item_lines(item, count, hint)
 
     def draw_tooltip(self, where):

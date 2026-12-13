@@ -3,6 +3,7 @@ import random
 
 from pico2d import load_image
 
+from core import sound
 from core.camera import camera
 from core.state_machine import StateMachine
 from core.world import World
@@ -323,6 +324,7 @@ class Soldier:
         self.timer = 0.0
         self.goal = (x, y)
         self.last_seen = (x, y)           # 플레이어를 마지막으로 본 곳 (병사 중심 좌표로 바꿔 둠)
+        self.alerted = False              # 플레이어를 한 번이라도 발견했는지 (발견 효과음용)
         self.reaction = 0.0               # 남은 반응 시간 ('!' 표시)
         self.lost_timer = 0.0
         self.look_timer = self.rand.uniform(0, LOOK_INTERVAL)
@@ -409,9 +411,11 @@ class Soldier:
             return
         self.hp -= damage
         self.hit_flash = HIT_FLASH_TIME
+        sound.play_at('hit', self.x, self.y)
         if self.hp <= 0:
             self.hp = 0
             self.dead = True
+            sound.play_at('enemy_death', self.x, self.y)
             self.state_machine.handle_event(('DIE', None))
             return
         if self.target is not None:
@@ -457,6 +461,9 @@ class Soldier:
             return False
         self.look_timer = LOOK_INTERVAL
         if self.can_see(self.target):
+            if not self.alerted:
+                self.alerted = True
+                sound.play_at('alert', self.x, self.y)    # 처음 발견했을 때만 삑
             self.remember(self.target)
             self.face(self.target.x - self.x, self.target.y - self.y)
             self.state_machine.handle_event(('SPOT', None))
@@ -497,6 +504,7 @@ class Soldier:
         if t is None or self.world is None:
             return
         mx, my = self.muzzle()
+        sound.play_at('shot_enemy', mx, my)
         ang = math.atan2(t.y - my, t.x - mx) + math.radians(self.rand.uniform(-SPREAD_DEG, SPREAD_DEG))
         spawn_shot(self.world, self.tile_map, World.LAYER_BULLET, mx, my,
                    mx + math.cos(ang) * 100, my + math.sin(ang) * 100,

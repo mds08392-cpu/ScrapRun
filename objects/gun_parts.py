@@ -9,10 +9,12 @@ from objects.gun import SLOTS
 
 # 희귀도 (HUD에서 테두리/글자 색, 추후 파밍 드롭 확률에 사용)
 RARITY_COMMON, RARITY_RARE, RARITY_EPIC = 'common', 'rare', 'epic'
+RARITY_QUEST = 'quest'      # 차량 탈출 부품 (파밍 확률표에는 없고 하루에 하나씩 정해진 파밍 지점에 놓인다)
 RARITY_COLOR = {
     RARITY_COMMON: (200, 200, 200),
     RARITY_RARE:   (90, 160, 255),
     RARITY_EPIC:   (190, 110, 255),
+    RARITY_QUEST:  (240, 196, 80),
 }
 
 

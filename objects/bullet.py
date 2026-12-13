@@ -2,6 +2,7 @@ import math
 
 from pico2d import load_image
 
+from core import sound
 from core.camera import camera
 
 BULLET_SPEED = 900.0    # px/초 (기본값. 실제 값은 총 능력치 bullet_speed)
@@ -93,6 +94,7 @@ class Bullet:
             nx, ny = self.x + self.vx * step, self.y + self.vy * step
             if self.blocked_at(nx, ny):   # 벽 바로 앞(마지막 빈 위치)에 착탄
                 self.world.add_object(Impact(self.world, self.x, self.y), self.layer)
+                sound.play_at('impact', self.x, self.y)
                 self.world.remove_object(self)
                 return
             if self.hit_target(nx, ny):
